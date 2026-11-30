@@ -1466,15 +1466,15 @@ function MessaggiIndividualiComunione({ parrocchiaId, annualeId, utenteId, perso
   const id = persona?.utente_id;
   const base = {p_parrocchia_id:parrocchiaId,p_gruppo_annuale_id:annualeId};
   async function rpc(nome, args) {
-    const {data,error} = await supabase.rpc(`ars_chat_individuale_${nome}`, {...base,...args});
+    const {data,error} = await supabase.rpc(`ars_chat_individuale_fedele_${nome}`, {...base,...args,p_sessione:sessionStorage.getItem("ars_sessione_chat")});
     if (error) throw error;
     return data;
   }
   useEffect(() => {
-    let attivo = true, lettura = false;
+    let attivo = true, lettura = false, bloccato = false;
     setPronto(false); setErrore(""); setMessaggi([]);
     async function aggiorna() {
-      if (lettura || !attivo || document.visibilityState !== "visible") return;
+      if (lettura || bloccato || !attivo || document.visibilityState !== "visible") return;
       lettura = true;
       try {
         if (id) {
@@ -1487,7 +1487,7 @@ function MessaggiIndividualiComunione({ parrocchiaId, annualeId, utenteId, perso
         if (!attivo) return;
         const dati = await rpc("elenco",{p_utente_id:utenteId});
         if (attivo) {setElenco(Array.isArray(dati)?dati:[]);setPronto(true);setErrore("");onAggiorna();}
-      } catch {if(attivo) setErrore("Non è stato possibile aggiornare i messaggi. Riprova.");}
+      } catch (err) {bloccato=true;if(attivo) {setPronto(false);setErrore(err?.message || "Non è stato possibile aggiornare i messaggi. Riapri la conversazione.");}}
       finally {lettura=false;}
     }
     aggiorna(); const timer = setInterval(aggiorna,4000);
@@ -1540,11 +1540,14 @@ function ChatComunioneFedele({ gruppo, parrocchiaId, utenteId, onTorna }) {
   const gruppoId = gruppo.gruppo_id;
   const annualeId = gruppo.gruppo_annuale_id;
 
+  const nonLettiBloccato = useRef(false);
   async function aggiornaNonLetti() {
-    const {data,error}=await supabase.rpc("ars_chat_individuale_non_letti",{p_parrocchia_id:parrocchiaId,p_gruppo_annuale_id:annualeId,p_utente_id:utenteId});
+    if (nonLettiBloccato.current || document.visibilityState !== "visible") return;
+    const {data,error}=await supabase.rpc("ars_chat_individuale_fedele_non_letti",{p_parrocchia_id:parrocchiaId,p_gruppo_annuale_id:annualeId,p_utente_id:utenteId,p_sessione:sessionStorage.getItem("ars_sessione_chat")});
     if (!error) setNonLetti(Number(data)||0);
+    else nonLettiBloccato.current=true;
   }
-  useEffect(()=>{aggiornaNonLetti();const timer=setInterval(aggiornaNonLetti,5000);return ()=>clearInterval(timer);},[parrocchiaId,annualeId,utenteId]);
+  useEffect(()=>{nonLettiBloccato.current=false;aggiornaNonLetti();const timer=setInterval(aggiornaNonLetti,5000);return ()=>clearInterval(timer);},[parrocchiaId,annualeId,utenteId]);
 
   async function chiamaChat(nome, parametri = {}) {
     const { data, error } = await supabase.rpc(`ars_comunione_fedele_chat_${nome}`, {
