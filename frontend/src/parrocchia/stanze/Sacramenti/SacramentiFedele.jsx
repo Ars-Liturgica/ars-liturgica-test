@@ -1383,7 +1383,67 @@ function arsChatNormalizza(testo) {
   return String(testo || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("it-IT").trim();
 }
 
-function RubricaChatComunione({ partecipanti, ricerca, onRicerca, onChiudi, caricamento, errore, utenteId, onScrivi }) {
+// Gestione comune per catechisti e parroco. Non modifica gli account.
+export function useGestioneChatGruppo({parrocchiaId, annualeId, utenteId=null, sessione=null, attivo=true}) {
+  const [stato,setStato]=useState(null);
+  const [errore,setErrore]=useState("");
+  const [occupato,setOccupato]=useState(false);
+  const busy=useRef(false), versione=useRef(0);
+  const parametri={p_parrocchia_id:parrocchiaId,p_gruppo_annuale_id:annualeId,p_utente_id:utenteId,p_sessione:sessione};
+  useEffect(()=>{
+    let vivo=true, inLettura=false, fermo=false;
+    setStato(null);setErrore("");
+    if(!attivo || !parrocchiaId || !annualeId) return;
+    async function carica(){
+      if(!vivo || fermo || inLettura || busy.current || document.visibilityState!=="visible") return;
+      inLettura=true;const v=versione.current;
+      try {
+        const {data,error}=await supabase.rpc("ars_chat_gestione_stato",parametri);
+        if(error) throw error;
+        if(vivo && v===versione.current && !busy.current){setStato(data);setErrore("");}
+      } catch(e) {if(vivo && v===versione.current){fermo=true;setStato(null);setErrore(e?.message||"Impossibile aggiornare la chat. Riapri il gruppo.");}}
+      finally{inLettura=false;}
+    }
+    carica();const timer=setInterval(carica,8000);
+    return ()=>{vivo=false;clearInterval(timer);};
+  },[parrocchiaId,annualeId,utenteId,sessione,attivo]);
+  async function imposta(tipo,bambinoId,blocca){
+    if(busy.current || !stato?.puo_gestire) return;
+    busy.current=true;versione.current++;setOccupato(true);setErrore("");
+    try {
+      const {data,error}=await supabase.rpc("ars_chat_gestione_imposta",{...parametri,p_tipo:tipo,p_bambino_id:bambinoId,p_blocca:blocca});
+      if(error) throw error;
+      setStato(data);
+    } catch(e){setErrore(e?.message||"Non è stato possibile aggiornare il blocco.");}
+    finally{busy.current=false;setOccupato(false);}
+  }
+  return {stato,errore,occupato,imposta};
+}
+
+export function GestioneChatGruppo({stato,errore,occupato,onImposta}) {
+  if(!stato?.puo_gestire) return null;
+  const riservato=da=>stato.ruolo==="catechista" && da==="parroco";
+  const comando=(bloccato,da,azione)=> <button type="button" className={`ars-sac-azione${bloccato?" ars-sac-azione-chiara":""}`} disabled={occupato||riservato(da)} onClick={azione}>{bloccato?"Riattiva":"Blocca"}</button>;
+  return <details className="ars-com-chat-guida" style={{margin:"12px 0",padding:12,border:"1px solid #c8d8d5",borderRadius:10,background:"#f5faf7"}}>
+    <summary><strong>Gestisci la chat del gruppo</strong></summary>
+    <p>I genitori possono leggere la chat collettiva, ma scrivere soltanto in privato ai propri figli e ai catechisti del gruppo.</p>
+    <p>Puoi sospendere tutti i genitori insieme oppure un singolo ragazzo. Il blocco interrompe la partecipazione sia alla chat collettiva sia ai messaggi individuali di questo gruppo.</p>
+    <p>Puoi riattivare la partecipazione in qualsiasi momento. I messaggi precedenti, le iscrizioni e gli altri gruppi restano invariati. Il catechista non può revocare un blocco del parroco.</p>
+    {errore && <p role="alert" className="ars-sac-errore">{errore}</p>}
+    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,padding:"12px 0",borderBottom:"1px solid #dce5df",flexWrap:"wrap"}}>
+      <div><strong>Tutti i genitori</strong><div>{stato.genitori_bloccati?"Partecipazione sospesa":"Partecipazione attiva"}{riservato(stato.genitori_bloccati_da)?" · dal parroco":""}</div></div>
+      <button type="button" className={`ars-sac-azione${stato.genitori_bloccati?" ars-sac-azione-chiara":""}`} disabled={occupato||riservato(stato.genitori_bloccati_da)} onClick={()=>onImposta("genitori",null,!stato.genitori_bloccati)}>{stato.genitori_bloccati?"Riattiva tutti i genitori":"Blocca tutti i genitori"}</button>
+    </div>
+    <h5 style={{margin:"12px 0 6px"}}>Ragazzi del gruppo</h5>
+    {!(stato.ragazzi||[]).length && <p>Nessun ragazzo nel gruppo.</p>}
+    {(stato.ragazzi||[]).map(r=><div key={r.bambino_id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,padding:"10px 0",borderBottom:"1px solid #e1e9e3"}}>
+      <div><strong>{r.nome}</strong><div>{r.bloccato?"Partecipazione sospesa":"Partecipazione attiva"}{riservato(r.bloccato_da)?" · dal parroco":""}</div></div>
+      {comando(r.bloccato,r.bloccato_da,()=>onImposta("ragazzo",r.bambino_id,!r.bloccato))}
+    </div>)}
+  </details>;
+}
+
+function RubricaChatComunione({ partecipanti, ricerca, onRicerca, onChiudi, caricamento, errore, utenteId, onScrivi, scrivibili=[] }) {
   useEffect(() => {
     function chiudiConEsc(evento) { if (evento.key === "Escape") onChiudi(); }
     document.addEventListener("keydown", chiudiConEsc);
@@ -1443,7 +1503,7 @@ function RubricaChatComunione({ partecipanti, ricerca, onRicerca, onChiudi, cari
                   `${f.rapporto === "tutore" ? "Tutore di" : "Genitore di"} ${f.nome}${f.rapporto === "tutore" && f.qualita_tutore ? ` (${f.qualita_tutore})` : ""}`
                 ).join(" · ")}</small>}
               </div>
-              {persona.utente_id !== utenteId && <button type="button" disabled={!persona.utente_id}
+              {persona.utente_id && persona.utente_id !== utenteId && scrivibili.includes(persona.utente_id) && <button type="button"
                 onClick={() => onScrivi(persona)} className="ars-chat-rubrica-scrivi">Scrivi</button>}
             </div>;
           })}
@@ -1454,7 +1514,7 @@ function RubricaChatComunione({ partecipanti, ricerca, onRicerca, onChiudi, cari
   </div>;
 }
 
-function MessaggiIndividualiComunione({ parrocchiaId, annualeId, utenteId, persona, onPersona, onChiudi, onAggiorna }) {
+function MessaggiIndividualiComunione({ parrocchiaId, annualeId, utenteId, persona, onPersona, onChiudi, onAggiorna, puoScrivere=true }) {
   const [elenco, setElenco] = useState([]);
   const [messaggi, setMessaggi] = useState([]);
   const [testo, setTesto] = useState("");
@@ -1494,7 +1554,7 @@ function MessaggiIndividualiComunione({ parrocchiaId, annualeId, utenteId, perso
     return () => {attivo=false;clearInterval(timer);};
   },[parrocchiaId,annualeId,utenteId,id]);
   async function manda(e) {
-    e.preventDefault(); if (!id || !testo.trim() || occupato.current || !pronto) return;
+    e.preventDefault(); if (!id || !puoScrivere || !testo.trim() || occupato.current || !pronto) return;
     occupato.current=true;setInvio(true);setErrore("");
     try {
       if (!invioId.current) invioId.current=crypto.randomUUID();
@@ -1503,7 +1563,7 @@ function MessaggiIndividualiComunione({ parrocchiaId, annualeId, utenteId, perso
       setTesto("");invioId.current=null;
       const dati=await rpc("conversazione",{p_utente_id:utenteId,p_interlocutore_id:id});
       setMessaggi(Array.isArray(dati)?dati:[]);onAggiorna();
-    } catch {setErrore("Non è stato possibile completare l'operazione. Riprova.");}
+    } catch(e) {setErrore(e?.message || "Non è stato possibile completare l'operazione. Riprova.");}
     finally {occupato.current=false;setInvio(false);}
   }
   return <section className="ars-com-chat-fedele">
@@ -1518,7 +1578,7 @@ function MessaggiIndividualiComunione({ parrocchiaId, annualeId, utenteId, perso
     {id && <><div className="ars-chat-messaggi" role="log" aria-label="Messaggi individuali">
       {pronto && !messaggi.length && <p>Nessun messaggio. Inizia la conversazione.</p>}
       {messaggi.map(m=><div key={m.id} className={`ars-chat-riga${m.mio?" ars-chat-riga--mia":""}`}><article className="ars-chat-bolla" style={{background:m.mio?"#d9f3dd":"#e5effb"}}><span className="ars-chat-mittente">{m.mio?"Tu":persona.nome}</span><p className="ars-chat-testo">{m.testo}</p><div className="ars-chat-meta">{arsChatOra(m.inviato_il)} {m.mio?(m.letto_il?"✓✓":"✓"):""}</div></article></div>)}
-    </div><form className="ars-chat-scrittura" onSubmit={manda}><label className="ars-sac-campo">Scrivi un messaggio<textarea rows={2} value={testo} disabled={invio||!pronto} onChange={e=>{invioId.current=null;setTesto(e.target.value);}} /></label><button type="submit" className="ars-sac-azione" disabled={invio||!pronto||!testo.trim()}>Invia</button></form></>}
+    </div>{puoScrivere ? <form className="ars-chat-scrittura" onSubmit={manda}><label className="ars-sac-campo">Scrivi un messaggio<textarea rows={2} value={testo} disabled={invio||!pronto} onChange={e=>{invioId.current=null;setTesto(e.target.value);}} /></label><button type="submit" className="ars-sac-azione" disabled={invio||!pronto||!testo.trim()}>Invia</button></form> : <p className="ars-com-chat-avviso">Puoi leggere questa conversazione, ma non scrivere a questa persona.</p>}</>}
   </section>;
 }
 
@@ -1539,15 +1599,25 @@ function ChatComunioneFedele({ gruppo, parrocchiaId, utenteId, onTorna }) {
   const identificativoInvio = useRef(null);
   const gruppoId = gruppo.gruppo_id;
   const annualeId = gruppo.gruppo_annuale_id;
+  const sessione = sessionStorage.getItem("ars_sessione_chat");
+  const gestione = useGestioneChatGruppo({parrocchiaId,annualeId,utenteId,sessione,attivo:Boolean(sessione)});
+  const sospeso = gestione.stato?.bloccato === true;
+  const statoPronto = !sessione || Boolean(gestione.stato);
+  const scrivibili = gestione.stato?.scrivibili || [];
+  const leggibili = gestione.stato?.leggibili || [];
+  useEffect(()=>{
+    if(sospeso){setRubricaAperta(false);setIndividuali(false);setPersona(null);setRubrica(null);}
+    else if(gestione.stato && persona?.utente_id && !leggibili.includes(persona.utente_id)) setPersona(null);
+  },[sospeso,gestione.stato,persona?.utente_id]);
 
   const nonLettiBloccato = useRef(false);
   async function aggiornaNonLetti() {
-    if (nonLettiBloccato.current || document.visibilityState !== "visible") return;
+    if (!sessione || !statoPronto || sospeso || nonLettiBloccato.current || document.visibilityState !== "visible") return;
     const {data,error}=await supabase.rpc("ars_chat_individuale_fedele_non_letti",{p_parrocchia_id:parrocchiaId,p_gruppo_annuale_id:annualeId,p_utente_id:utenteId,p_sessione:sessionStorage.getItem("ars_sessione_chat")});
     if (!error) setNonLetti(Number(data)||0);
     else nonLettiBloccato.current=true;
   }
-  useEffect(()=>{nonLettiBloccato.current=false;aggiornaNonLetti();const timer=setInterval(aggiornaNonLetti,5000);return ()=>clearInterval(timer);},[parrocchiaId,annualeId,utenteId]);
+  useEffect(()=>{nonLettiBloccato.current=false;if(!sessione||!statoPronto||sospeso){setNonLetti(0);return;}aggiornaNonLetti();const timer=setInterval(aggiornaNonLetti,5000);return ()=>clearInterval(timer);},[parrocchiaId,annualeId,utenteId,sessione,statoPronto,sospeso]);
 
   async function chiamaChat(nome, parametri = {}) {
     const { data, error } = await supabase.rpc(`ars_comunione_fedele_chat_${nome}`, {
@@ -1572,11 +1642,12 @@ function ChatComunioneFedele({ gruppo, parrocchiaId, utenteId, onTorna }) {
     let attivo = true;
     setPagina(null);
     setErrore("");
+    if (!statoPronto || sospeso) return;
     leggiChat().then(risultato => { if (attivo) setPagina(risultato); })
       .catch(err => { if (attivo) setErrore(err.message || "Impossibile leggere la chat."); });
     return () => { attivo = false; };
     // Il contenuto è ricaricato passando a un altro gruppo.
-  }, [gruppoId, annualeId, parrocchiaId, utenteId]);
+  }, [gruppoId, annualeId, parrocchiaId, utenteId, statoPronto, sospeso]);
 
   async function esegui(azione) {
     if (operazione.current) return;
@@ -1615,7 +1686,7 @@ function ChatComunioneFedele({ gruppo, parrocchiaId, utenteId, onTorna }) {
 
   async function apriRubrica() {
     setRubricaAperta(true);
-    if (rubrica || caricamentoRubrica) return;
+    if (caricamentoRubrica) return;
     setCaricamentoRubrica(true);
     setErroreRubrica("");
     try {
@@ -1636,25 +1707,28 @@ function ChatComunioneFedele({ gruppo, parrocchiaId, utenteId, onTorna }) {
       ← Torna ai miei gruppi
     </button>
     <h4>Chat · {gruppo.nome}</h4>
+    <details className="ars-com-chat-guida" open>
+      <summary>Come utilizzare questa pagina</summary>
+      <p>La chat è uno spazio di dialogo, amicizia e condivisione del catechismo. Usa sempre rispetto e gentilezza.</p>
+      <p><strong>Genitori:</strong> possono leggere la chat di gruppo e scrivere privatamente ai propri figli e ai catechisti di riferimento. Per informazioni sul catechismo, rivolgetevi ai catechisti.</p>
+      <p><strong>Ragazzi:</strong> possono partecipare alla chat di gruppo e scrivere ai compagni, ai propri genitori e al gruppo educativo.</p>
+    </details>
+    {(!statoPronto || sospeso) ? <p className={sospeso?"ars-com-chat-avviso":"ars-sac-errore"}>{sospeso?"La tua partecipazione alla chat di questo gruppo è temporaneamente sospesa.":gestione.errore||"Caricamento della chat…"}</p> : <>
+    <GestioneChatGruppo stato={gestione.stato} errore={gestione.errore} occupato={gestione.occupato} onImposta={gestione.imposta}/>
     <button type="button" className="ars-chat-rubrica-apri" onClick={apriRubrica}>
       👥 Partecipanti {rubrica ? `(${rubrica.length})` : ""}
     </button>
-    <button type="button" className="ars-chat-rubrica-apri" onClick={()=>{setPersona(null);setIndividuali(true);}}>💬 Messaggi individuali {nonLetti>0?`(${nonLetti})`:""}</button>
+    {sessione && <button type="button" className="ars-chat-rubrica-apri" onClick={()=>{setPersona(null);setIndividuali(true);}}>💬 Messaggi individuali {nonLetti>0?`(${nonLetti})`:""}</button>}
     {rubricaAperta && <RubricaChatComunione partecipanti={rubrica} ricerca={ricercaRubrica}
       onRicerca={setRicercaRubrica} onChiudi={() => setRubricaAperta(false)}
-      caricamento={caricamentoRubrica} errore={erroreRubrica} utenteId={utenteId} onScrivi={p=>{setRubricaAperta(false);setPersona(p);setIndividuali(true);}} />}
-    {individuali ? <MessaggiIndividualiComunione key={persona?.utente_id||"elenco"} parrocchiaId={parrocchiaId} annualeId={annualeId} utenteId={utenteId} persona={persona} onPersona={setPersona} onChiudi={()=>setIndividuali(false)} onAggiorna={aggiornaNonLetti} /> : <>
+      caricamento={caricamentoRubrica} errore={erroreRubrica} utenteId={utenteId} scrivibili={scrivibili} onScrivi={p=>{setRubricaAperta(false);setPersona(p);setIndividuali(true);}} />}
+    {individuali ? <MessaggiIndividualiComunione key={persona?.utente_id||"elenco"} parrocchiaId={parrocchiaId} annualeId={annualeId} utenteId={utenteId} persona={persona} onPersona={setPersona} onChiudi={()=>setIndividuali(false)} onAggiorna={aggiornaNonLetti} puoScrivere={scrivibili.includes(persona?.utente_id)} /> : <>
 
     <p>{gruppo.anno_percorso}° anno · {gruppo.anno_pastorale}</p>
     {pagina?.accesso?.ruolo === "ragazzo" && <aside className="ars-com-chat-invito-ragazzi" aria-label="Domande e dialogo personale">
       <strong>💬 Hai una domanda o un dubbio?</strong>
       <p>Qui puoi parlarne con il parroco, i catechisti e gli amici del tuo gruppo. Se preferisci fare una domanda personale, senza condividerla con tutti, puoi scrivere direttamente al parroco o a un catechista.</p>
     </aside>}
-    <details className="ars-com-chat-guida">
-      <summary>Come utilizzare questa pagina</summary>
-      <p>Qui puoi leggere i messaggi condivisi dal parroco, dai catechisti e dagli altri partecipanti autorizzati. Premi «Aggiorna messaggi» per vedere le novità.</p>
-      <p>Quando la chat è aperta e il tuo profilo è abilitato, scrivi nel riquadro e premi «Invia». Le risposte saranno visibili nella stessa conversazione.</p>
-    </details>
     {errore && <p role="alert" className="ars-sac-errore">{errore}</p>}
     <button type="button" className="ars-sac-azione ars-sac-azione-chiara" disabled={inCorso}
       onClick={() => esegui(async () => setPagina(await leggiChat()))}>
@@ -1685,7 +1759,8 @@ function ChatComunioneFedele({ gruppo, parrocchiaId, utenteId, onTorna }) {
         <button type="submit" className="ars-sac-azione" disabled={inCorso || !testo.trim()}>Invia</button>
       </form>}
       {!pagina.accesso.puo_scrivere && !pagina.accesso.chat_chiusa &&
-        <p className="ars-com-chat-avviso">Per questo profilo è disponibile la lettura dei messaggi.</p>}
+        <p className="ars-com-chat-avviso">Puoi seguire i messaggi del gruppo. Per scrivere, usa la messaggistica individuale.</p>}
+    </>}
     </>}
     </>}
   </div>;
