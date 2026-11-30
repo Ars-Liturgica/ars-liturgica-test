@@ -26,9 +26,6 @@ export default function AccessoFedele({ tornaHome }) {
         setMessaggio("Non troviamo questo nome. Controlla di averlo scritto come al momento della registrazione.");
         return;
       }
-      // La parrocchia e l'utente arrivano dal profilo gia' creato,
-      // non dal CAP del ragazzo. Li manteniamo anche nello stato React:
-      // cosi' la dashboard non dipende soltanto da localStorage.
       const profilo = {
         utenteId: data.utente_id,
         parrocchiaId: data.parrocchia_id,
@@ -37,6 +34,11 @@ export default function AccessoFedele({ tornaHome }) {
       if (!profilo.utenteId || !profilo.parrocchiaId) {
         setMessaggio("Il profilo è stato trovato, ma non sono arrivati i dati della parrocchia. Controlla il collegamento nell'accesso.");
         return;
+      }
+      // Riferimento tecnico della chat, emesso durante il normale ingresso.
+      sessionStorage.removeItem("ars_sessione_chat");
+      if (typeof data.sessione_chat === "string" && data.sessione_chat) {
+        sessionStorage.setItem("ars_sessione_chat", data.sessione_chat);
       }
       localStorage.setItem("ars_utente_id", profilo.utenteId);
       localStorage.setItem("ars_parrocchia_id", profilo.parrocchiaId);
