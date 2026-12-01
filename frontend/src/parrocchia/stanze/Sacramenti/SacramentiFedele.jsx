@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import CalendarioCatechismo from "./CalendarioCatechismo";
 import { supabase } from "../../../supabaseClient";
 import { IscrizioneOrdinaria } from "../AttivitaGruppi/AttivitaGruppiFedele";
 import IscrizioneGrestFedele from "../AttivitaGruppi/IscrizioneGrestFedele";
@@ -1769,6 +1770,7 @@ function ChatComunioneFedele({ gruppo, parrocchiaId, utenteId, onTorna }) {
 function IlMioGruppoComunione({ parrocchiaId, utenteId }) {
   const [gruppi, setGruppi] = useState([]);
   const [apertoId, setApertoId] = useState(null);
+  const [calendarioId, setCalendarioId] = useState(null);
   const [caricamento, setCaricamento] = useState(true);
   const [errore, setErrore] = useState("");
   const [ricarica, setRicarica] = useState(0);
@@ -1802,6 +1804,7 @@ function IlMioGruppoComunione({ parrocchiaId, utenteId }) {
     return () => { attivo = false; };
   }, [parrocchiaId, utenteId, ricarica]);
 
+  if (calendarioId && gruppi.some(g => g.gruppo_annuale_id === calendarioId)) return <section><button type="button" className="ars-sac-azione ars-sac-azione-chiara" onClick={()=>setCalendarioId(null)}>← Torna ai miei gruppi</button><CalendarioCatechismoFedele parrocchiaId={parrocchiaId} utenteId={utenteId} gruppoIniziale={calendarioId} /></section>;
   const aperto = gruppi.find(g => g.gruppo_annuale_id === apertoId);
   if (aperto) return <ChatComunioneFedele key={aperto.gruppo_annuale_id}
     gruppo={aperto} parrocchiaId={parrocchiaId} utenteId={utenteId}
@@ -1826,6 +1829,7 @@ function IlMioGruppoComunione({ parrocchiaId, utenteId }) {
       <p><strong>Catechisti:</strong> {Array.isArray(g.catechisti) && g.catechisti.length
         ? g.catechisti.join(", ") : "Non ancora assegnati"}</p>
       <button type="button" className="ars-sac-azione" onClick={() => setApertoId(g.gruppo_annuale_id)}>Apri chat</button>
+      <button type="button" className="ars-sac-azione ars-sac-azione-chiara" onClick={()=>setCalendarioId(g.gruppo_annuale_id)}>Calendario del catechismo</button>
     </article>)}
   </section>;
 }
@@ -2129,6 +2133,58 @@ function AttivitaCatechismoFedele({ parrocchiaId, utenteId }) {
   </section>;
 }
 
+function CalendarioCatechismoFedele({ parrocchiaId, utenteId, gruppoIniziale = "" }) {
+  const [gruppi, setGruppi] = useState([]);
+  const [gestibili, setGestibili] = useState([]);
+  const [scelta, setScelta] = useState("");
+  const [gestione, setGestione] = useState(false);
+  const [carica, setCarica] = useState(true);
+  const [errore, setErrore] = useState("");
+  const [versione, setVersione] = useState(0);
+  useEffect(() => {
+    let attivo = true;
+    setCarica(true); setErrore(""); setGruppi([]); setGestibili([]); setScelta(""); setGestione(false);
+    (async () => {
+      try {
+        if (!parrocchiaId || !utenteId) throw new Error("Profilo non disponibile.");
+        const [miei, operatori] = await Promise.all([
+          supabase.rpc("ars_comunione_fedele_chat_miei_gruppi", {p_parrocchia_id: parrocchiaId, p_utente_id: utenteId}),
+          supabase.rpc("ars_comunione_calendario_gruppi", {p_parrocchia_id: parrocchiaId})
+        ]);
+        if (miei.error) throw miei.error;
+        if (operatori.error) throw operatori.error;
+        const gest = Array.isArray(operatori.data) ? operatori.data : [];
+        const tutti = new Map();
+        for (const g of (Array.isArray(miei.data) ? miei.data : [])) {
+          if (g.gruppo_annuale_id) tutti.set(g.gruppo_annuale_id, {...g, id:g.gruppo_annuale_id});
+        }
+        for (const g of gest) if (g.id) tutti.set(g.id, {...tutti.get(g.id), ...g});
+        const elenco = [...tutti.values()];
+        if (!attivo) return;
+        setGruppi(elenco); setGestibili(gest);
+        setScelta(tutti.has(gruppoIniziale) ? gruppoIniziale : (elenco[0]?.id || ""));
+      } catch (e) { if (attivo) setErrore(e.message || "Calendario non disponibile."); }
+      finally { if (attivo) setCarica(false); }
+    })();
+    return () => { attivo = false; };
+  }, [parrocchiaId, utenteId, gruppoIniziale, versione]);
+  const gruppo = gruppi.find(g => g.id === scelta);
+  return <section style={{textAlign:"left",width:"100%",minWidth:0}}>
+    <p>Consulta gli appuntamenti del tuo gruppo di catechismo. Questo calendario è distinto dal calendario generale della parrocchia.</p>
+    {carica && <p role="status">Caricamento dei gruppi…</p>}
+    {errore && <p role="alert" className="ars-sac-errore">{errore} <button type="button" className="ars-sac-azione" onClick={()=>setVersione(v=>v+1)}>Riprova</button></p>}
+    {!carica && !errore && !gruppi.length && <p>Non risultano ancora gruppi associati al tuo profilo.</p>}
+    {!carica && !errore && gestibili.length > 0 && <div className="ars-sac-azioni">
+      <button type="button" className="ars-sac-azione" onClick={()=>setGestione(v=>!v)}>{gestione ? "Torna alla consultazione" : "Gestisci appuntamenti dei miei gruppi"}</button>
+    </div>}
+    {!carica && !errore && gestione && gestibili.length > 0 ? <CalendarioCatechismo key={`gestione:${parrocchiaId}:${utenteId}`} parrocchiaId={parrocchiaId} /> :
+      !carica && !errore && gruppo && <>
+        <label className="ars-sac-campo"><span>Gruppo di catechismo</span><select value={scelta} onChange={e=>setScelta(e.target.value)}>{gruppi.map(g=><option key={g.id} value={g.id}>{g.nome} · {g.anno_pastorale}</option>)}</select></label>
+        <CalendarioCatechismo key={gruppo.id} parrocchiaId={parrocchiaId} utenteId={utenteId} gruppoAnnualeId={gruppo.id} nomeGruppo={gruppo.nome} annoPastorale={gruppo.anno_pastorale} solaLettura />
+      </>}
+  </section>;
+}
+
 function DettaglioSottocard({ sezione, parrocchiaId, utenteId, nomeParrocchia, onApriQuote }) {
   switch (sezione) {
     case "iscrizioni":
@@ -2136,7 +2192,7 @@ function DettaglioSottocard({ sezione, parrocchiaId, utenteId, nomeParrocchia, o
     case "gruppo":
       return <IlMioGruppoComunione parrocchiaId={parrocchiaId} utenteId={utenteId} />;
     case "calendario":
-      return <><p>Un calendario dedicato <strong>esclusivamente al Catechismo</strong>: incontri, scadenze, riunioni con i genitori, ritiri e prove.</p><p>Gli appuntamenti saranno gestiti dal parroco e dai catechisti autorizzati. Genitori e ragazzi vedranno quelli del proprio gruppo.</p><p>Questo calendario è separato dal Calendario generale del fedele, che resta invariato.</p><p className="ars-sac-prossimamente">Gli appuntamenti saranno visualizzati qui non appena disponibili.</p></>;
+      return <CalendarioCatechismoFedele parrocchiaId={parrocchiaId} utenteId={utenteId} />;
     case "comunicazioni":
       return <AttivitaCatechismoFedele parrocchiaId={parrocchiaId} utenteId={utenteId} />;
     case "pagamenti":
