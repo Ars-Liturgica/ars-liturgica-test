@@ -2147,19 +2147,11 @@ function CalendarioCatechismoFedele({ parrocchiaId, utenteId, gruppoIniziale = "
     (async () => {
       try {
         if (!parrocchiaId || !utenteId) throw new Error("Profilo non disponibile.");
-        const [miei, operatori] = await Promise.all([
-          supabase.rpc("ars_comunione_fedele_chat_miei_gruppi", {p_parrocchia_id: parrocchiaId, p_utente_id: utenteId}),
-          supabase.rpc("ars_comunione_calendario_gruppi", {p_parrocchia_id: parrocchiaId})
-        ]);
+        const miei = await supabase.rpc("ars_comunione_calendario_gruppi_fedele", {p_parrocchia_id: parrocchiaId, p_utente_id: utenteId, p_sessione: sessionStorage.getItem("ars_sessione_chat")});
         if (miei.error) throw miei.error;
-        if (operatori.error) throw operatori.error;
-        const gest = Array.isArray(operatori.data) ? operatori.data : [];
-        const tutti = new Map();
-        for (const g of (Array.isArray(miei.data) ? miei.data : [])) {
-          if (g.gruppo_annuale_id) tutti.set(g.gruppo_annuale_id, {...g, id:g.gruppo_annuale_id});
-        }
-        for (const g of gest) if (g.id) tutti.set(g.id, {...tutti.get(g.id), ...g});
-        const elenco = [...tutti.values()];
+        const elenco = Array.isArray(miei.data) ? miei.data : [];
+        const gest = elenco.filter(g => g.catechista === true);
+        const tutti = new Map(elenco.map(g => [g.id,g]));
         if (!attivo) return;
         setGruppi(elenco); setGestibili(gest);
         setScelta(tutti.has(gruppoIniziale) ? gruppoIniziale : (elenco[0]?.id || ""));
@@ -2177,7 +2169,7 @@ function CalendarioCatechismoFedele({ parrocchiaId, utenteId, gruppoIniziale = "
     {!carica && !errore && gestibili.length > 0 && <div className="ars-sac-azioni">
       <button type="button" className="ars-sac-azione" onClick={()=>setGestione(v=>!v)}>{gestione ? "Torna alla consultazione" : "Gestisci appuntamenti dei miei gruppi"}</button>
     </div>}
-    {!carica && !errore && gestione && gestibili.length > 0 ? <CalendarioCatechismo key={`gestione:${parrocchiaId}:${utenteId}`} parrocchiaId={parrocchiaId} /> :
+    {!carica && !errore && gestione && gestibili.length > 0 ? <CalendarioCatechismo key={`gestione:${parrocchiaId}:${utenteId}`} parrocchiaId={parrocchiaId} utenteId={utenteId} /> :
       !carica && !errore && gruppo && <>
         <label className="ars-sac-campo"><span>Gruppo di catechismo</span><select value={scelta} onChange={e=>setScelta(e.target.value)}>{gruppi.map(g=><option key={g.id} value={g.id}>{g.nome} · {g.anno_pastorale}</option>)}</select></label>
         <CalendarioCatechismo key={gruppo.id} parrocchiaId={parrocchiaId} utenteId={utenteId} gruppoAnnualeId={gruppo.id} nomeGruppo={gruppo.nome} annoPastorale={gruppo.anno_pastorale} solaLettura />
