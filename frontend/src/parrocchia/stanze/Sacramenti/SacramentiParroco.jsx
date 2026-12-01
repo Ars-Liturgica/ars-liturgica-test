@@ -709,6 +709,103 @@ function ModificaIscrizioneComunione({ parrocchiaId, iscrizioneId, operatoreParr
 }
 
 
+// Gestione delle associazioni aggiuntive per la chat del catechismo.
+function GenitoriChatCatechismo({ parrocchiaId, riga }) {
+  const [elenco, setElenco] = useState(null);
+  const [aperto, setAperto] = useState(false);
+  const [ricerca, setRicerca] = useState("");
+  const [risultati, setRisultati] = useState(null);
+  const [scelto, setScelto] = useState(null);
+  const [qualifica, setQualifica] = useState("genitore");
+  const [occupato, setOccupato] = useState(false);
+  const [errore, setErrore] = useState("");
+  const [messaggio, setMessaggio] = useState("");
+  const [rev, setRev] = useState(0);
+  const [bambinoId, setBambinoId] = useState(riga.bambino_id || null);
+  const blocco = useRef(false);
+  const nomeBambino = [riga.dati_modulo?.nome, riga.dati_modulo?.cognome].filter(Boolean).join(" ") || "questo ragazzo";
+  useEffect(() => {
+    let vivo = true;
+    setElenco(null); setErrore("");
+    async function carica() {
+      try {
+        let id = riga.bambino_id;
+        if (!id) {
+          const { data, error } = await supabase.rpc("ars_comunione_leggi_modifica_iscrizione", {
+            p_parrocchia_id: parrocchiaId, p_iscrizione_id: riga.id,
+          });
+          if (error) throw error;
+          id = data?.bambino_id;
+        }
+        if (!id) throw new Error("Identificativo del bambino non disponibile. La scheda non può essere collegata alla chat.");
+        if (!vivo) return;
+        setBambinoId(id);
+        const { data, error } = await supabase.rpc("ars_comunione_genitori_elenco", {
+          p_parrocchia_id: parrocchiaId, p_bambino_id: id,
+        });
+        if (error) throw error;
+        if (!Array.isArray(data)) throw new Error("Elenco dei genitori non disponibile.");
+        if (vivo) setElenco(data);
+      } catch (e) { if (vivo) setErrore(e?.message || "Impossibile caricare i genitori associati."); }
+    }
+    carica();
+    return () => { vivo = false; };
+  }, [parrocchiaId, riga.id, riga.bambino_id, rev]);
+  async function cerca() {
+    if (blocco.current || ricerca.trim().length < 3) return;
+    blocco.current = true; setOccupato(true); setErrore(""); setMessaggio(""); setScelto(null); setRisultati(null);
+    try {
+      const { data, error } = await supabase.rpc("ars_comunione_cerca_genitori_segreteria", {
+        p_parrocchia_id: parrocchiaId, p_ricerca: ricerca.trim(),
+      });
+      if (error) throw error;
+      if (!Array.isArray(data)) throw new Error("Ricerca non disponibile.");
+      setRisultati(data.filter(x => !elenco.some(g => g.utente_id === x.utente_id)));
+    } catch (e) { setErrore(e?.message || "Ricerca non riuscita."); }
+    finally { blocco.current = false; setOccupato(false); }
+  }
+  async function modifica(persona, rimuovi = false) {
+    if (blocco.current || !bambinoId || !persona?.utente_id) return;
+    if (rimuovi && (!persona.rimovibile || !window.confirm(`Rimuovere ${persona.nome} ${persona.cognome} dalle associazioni alla chat di ${nomeBambino}?`))) return;
+    blocco.current = true; setOccupato(true); setErrore(""); setMessaggio("");
+    try {
+      const { data, error } = await supabase.rpc(rimuovi ? "ars_comunione_genitore_rimuovi" : "ars_comunione_genitore_associa", {
+        p_parrocchia_id: parrocchiaId, p_bambino_id: bambinoId, p_utente_id: persona.utente_id,
+        ...(rimuovi ? {} : { p_qualifica: qualifica }),
+      });
+      if (error || !data?.ok) throw error || new Error("Operazione non confermata.");
+      setMessaggio(data.messaggio || "Operazione completata.");
+      setAperto(false); setScelto(null); setRicerca(""); setRisultati(null); setQualifica("genitore");
+      setRev(v => v + 1);
+    } catch (e) { setErrore(e?.message || "Operazione non riuscita."); }
+    finally { blocco.current = false; setOccupato(false); }
+  }
+  return <section className="ars-com-gestione-documenti" style={{border:"1px solid #d6dedd",borderRadius:10,padding:14,margin:"16px 0"}}>
+    <h4>Genitori e tutori associati alla chat del catechismo</h4>
+    <p>Il genitore richiedente con account viene associato automaticamente. Il parroco o la segreteria possono aggiungere un altro genitore o tutore già registrato nella parrocchia.</p>
+    {errore && <p role="alert" className="ars-com-errore-iscrizioni">{errore}</p>}
+    {messaggio && <p role="status" className="ars-com-stato-ok">{messaggio}</p>}
+    {elenco === null && !errore && <p role="status">Caricamento…</p>}
+    {elenco === null && errore && <button type="button" className="ars-sac-stampa" onClick={() => setRev(v => v + 1)}>Riprova</button>}
+    {elenco !== null && <>
+      {!elenco.length && <p>Nessun genitore con account associato.</p>}
+      {elenco.map(g => <div key={g.utente_id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap",padding:"10px 0",borderBottom:"1px solid #e0e7e5"}}>
+        <div><strong>{g.nome} {g.cognome}</strong><br/><small>{g.qualifica === "tutore" ? "Tutore" : "Genitore"} · {g.rimovibile ? "Associato dalla parrocchia" : "Collegamento originario"}{g.attivo ? "" : " · Account non attivo"}</small></div>
+        {g.rimovibile && <button type="button" className="ars-com-annulla-iscrizione" disabled={occupato} onClick={() => modifica(g, true)}>Rimuovi</button>}
+      </div>)}
+      <button type="button" className="ars-sac-conferma" style={{marginTop:12}} disabled={occupato} onClick={() => {setAperto(v => !v);setScelto(null);setRisultati(null);setRicerca("");setErrore("");setMessaggio("");setQualifica("genitore");}}>{aperto ? "Chiudi ricerca" : "+ Aggiungi genitore o tutore alla chat del catechismo"}</button>
+      {aperto && <div className="ars-com-ricerca-genitore" style={{marginTop:12}}>
+        <p>Il genitore aggiunto potrà accedere alla chat del gruppo di catechismo del figlio quando è assegnato a un gruppo. L'associazione non modifica la domanda di iscrizione.</p>
+        <label className="ars-sac-campo">Nome o cognome del genitore<input type="search" value={ricerca} disabled={occupato} onChange={e => {setRicerca(e.target.value);setRisultati(null);setScelto(null);}} placeholder="Almeno 3 caratteri" /></label>
+        <button type="button" className="ars-sac-stampa" disabled={occupato || ricerca.trim().length < 3} onClick={cerca}>Cerca</button>
+        {risultati?.length === 0 && <p>Nessun altro profilo trovato.</p>}
+        {risultati?.map(c => <label key={c.utente_id} className="ars-com-candidato"><input type="radio" name={`genitore-chat-${riga.id}`} checked={scelto?.utente_id === c.utente_id} disabled={occupato} onChange={() => setScelto(c)} /><span><strong>{c.nome} {c.cognome}</strong> · Identificativo: {c.identificativo || "—"}</span></label>)}
+        {scelto && <><label className="ars-sac-campo">Qualifica<select value={qualifica} disabled={occupato} onChange={e => setQualifica(e.target.value)}><option value="genitore">Genitore</option><option value="tutore">Tutore</option></select></label><p>Associa <strong>{scelto.nome} {scelto.cognome}</strong> a <strong>{nomeBambino}</strong>.</p><button type="button" className="ars-sac-conferma" disabled={occupato} onClick={() => modifica(scelto)}>Conferma aggiunta alla chat del catechismo</button></>}
+      </div>}
+    </>}
+  </section>;
+}
+
 function IscrizioniComunioneParroco({ parrocchiaId, nomeParrocchia, annoAttivo }) {
   const [domande, setDomande] = useState([]);
   const [caricamento, setCaricamento] = useState(true);
@@ -1027,6 +1124,7 @@ function IscrizioniComunioneParroco({ parrocchiaId, nomeParrocchia, annoAttivo }
             </div>
             {apertaId === r.id && <div className="ars-com-scheda-iscrizione">
               <DomandaComunioneDettaglio riga={r} nomeParrocchia={nomeParrocchia} attestazioneDomanda={attestazioniDomanda[r.id]} />
+              {r.stato === "presentata" && <GenitoriChatCatechismo key={`${parrocchiaId}:${r.id}`} parrocchiaId={parrocchiaId} riga={r} />}
               <button type="button" className="ars-sac-stampa" disabled={Boolean(occupato)}
                 onClick={() => {setModificaDomandaId(v=>v === r.id ? null:r.id);setMessaggio("");}}>
                 {modificaDomandaId === r.id ? "Chiudi modifica" : "Modifica iscrizione"}
