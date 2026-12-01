@@ -9,6 +9,7 @@ const vuoto = (d,gruppi=[]) => ({titolo:'',data:dataISO(d),ora:'17:00',fine:'',l
 // La stessa interfaccia potrà essere montata nell'area Il mio gruppo.
 // Senza utenteId usa le RPC degli operatori; in modalità fedele usa solo la RPC di lettura.
 export default function CalendarioCatechismo({parrocchiaId, annoPastorale, utenteId=null, gruppoAnnualeId=null, nomeGruppo='', solaLettura=false}) {
+  const sessione = utenteId ? sessionStorage.getItem('ars_sessione_chat') : null;
   const [vista,setVista]=useState('mese');
   const [periodo,setPeriodo]=useState(new Date());
   const [scelto,setScelto]=useState(new Date());
@@ -36,19 +37,19 @@ export default function CalendarioCatechismo({parrocchiaId, annoPastorale, utent
   const ultimo=giorni[giorni.length-1];
   const al=new Date(ultimo.getFullYear(),ultimo.getMonth(),ultimo.getDate()+1).toISOString();
   useEffect(()=>{let attivo=true;setGruppi([]);setFiltro('');setErroreGruppi('');setForm(null);
-    if(!solaLettura&&parrocchiaId)(async()=>{try{const {data,error}=await supabase.rpc('ars_comunione_calendario_gruppi',{p_parrocchia_id:parrocchiaId});if(error)throw error;if(attivo)setGruppi((data||[]).filter(g=>!annoPastorale||g.anno_pastorale===annoPastorale));}catch(e){if(attivo)setErroreGruppi(e.message||'Gruppi non disponibili.');}})();
+    if(!solaLettura&&parrocchiaId)(async()=>{try{const {data,error}=await supabase.rpc(utenteId?'ars_comunione_calendario_gruppi_fedele':'ars_comunione_calendario_gruppi',utenteId?{p_parrocchia_id:parrocchiaId,p_utente_id:utenteId,p_sessione:sessione}:{p_parrocchia_id:parrocchiaId});if(error)throw error;if(attivo)setGruppi((data||[]).filter(g=>(!utenteId||g.catechista===true)&&(!annoPastorale||g.anno_pastorale===annoPastorale)));}catch(e){if(attivo)setErroreGruppi(e.message||'Gruppi non disponibili.');}})();
     return()=>{attivo=false;};
-  },[parrocchiaId,annoPastorale,solaLettura]);
+  },[parrocchiaId,annoPastorale,solaLettura,utenteId,sessione]);
   useEffect(()=>{let attivo=true;setCarica(true);setErrore('');setEventi([]);
     (async()=>{try{
       if(!parrocchiaId||(solaLettura&&(!utenteId||!gruppoAnnualeId)))throw new Error('Profilo o gruppo non disponibile.');
       const args={p_parrocchia_id:parrocchiaId,p_data_dal:dal,p_data_al:al,p_gruppo_annuale_id:solaLettura?gruppoAnnualeId:(filtro||null)};
-      if(solaLettura)args.p_utente_id=utenteId;
-      const {data,error}=await supabase.rpc(solaLettura?'ars_comunione_calendario_fedele':'ars_comunione_calendario_elenco',args);
+      if(utenteId){args.p_utente_id=utenteId;args.p_sessione=sessione;}
+      const {data,error}=await supabase.rpc(utenteId?'ars_comunione_calendario_fedele':'ars_comunione_calendario_elenco',args);
       if(error)throw error;if(attivo)setEventi(Array.isArray(data)?data:[]);
     }catch(e){if(attivo)setErrore(e.message||'Calendario non disponibile.');}finally{if(attivo)setCarica(false);}})();return()=>{attivo=false;};
-  },[parrocchiaId,utenteId,gruppoAnnualeId,solaLettura,dal,al,filtro,versione]);
-  const visibili=eventi.filter(e=>solaLettura||!annoPastorale||(e.gruppi||[]).some(g=>g.anno_pastorale===annoPastorale));
+  },[parrocchiaId,utenteId,gruppoAnnualeId,solaLettura,dal,al,filtro,versione,sessione]);
+  const visibili=eventi.filter(e=>(!utenteId||solaLettura||(e.gruppi||[]).some(g=>g.catechista===true))&&(solaLettura||!annoPastorale||(e.gruppi||[]).some(g=>g.anno_pastorale===annoPastorale)));
   const delGiorno=d=>{const a=new Date(d.getFullYear(),d.getMonth(),d.getDate());const b=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1);return visibili.filter(e=>new Date(e.data_ora_inizio)<b&&(new Date(e.data_ora_inizio)>=a||(e.data_ora_fine&&new Date(e.data_ora_fine)>a)));};
   function sposta(n){const d=vista==='settimana'?new Date(periodo.getFullYear(),periodo.getMonth(),periodo.getDate()+7*n):new Date(periodo.getFullYear(),periodo.getMonth()+n,1);setPeriodo(d);setScelto(d);}
   const cambia=(k,v)=>setForm(f=>({...f,[k]:v}));
@@ -58,7 +59,9 @@ export default function CalendarioCatechismo({parrocchiaId, annoPastorale, utent
     lock.current=true;setBusy(true);
     try{const args={p_parrocchia_id:parrocchiaId,p_titolo:form.titolo.trim(),p_data:form.data,p_ora:form.ora,p_ora_fine:form.fine||null,p_descrizione:form.descrizione||null,p_luogo:form.luogo||null,p_registra_presenze:form.presenze,p_invia_notifica:form.notifica};
       if(form.id){args.p_evento_id=form.id;args.p_annulla=annulla;}else{args.p_gruppi=form.gruppi;args.p_ripeti_fino=form.ripeti?form.fino:null;}
-      const {data,error}=await supabase.rpc(form.id?'ars_comunione_calendario_modifica_evento':'ars_comunione_calendario_crea_evento',args);if(error||!data?.ok)throw error||new Error('Operazione non confermata.');
+      if(utenteId){args.p_utente_id=utenteId;args.p_sessione=sessione;}
+      const rpc=(form.id?'ars_comunione_calendario_modifica_evento':'ars_comunione_calendario_crea_evento')+(utenteId?'_catechista':'');
+      const {data,error}=await supabase.rpc(rpc,args);if(error||!data?.ok)throw error||new Error('Operazione non confermata.');
       const d=new Date(form.data+'T12:00:00');setPeriodo(d);setScelto(d);setForm(null);setVersione(v=>v+1);setMessaggio(data.messaggio||'Calendario aggiornato.');
     }catch(e){setErroreForm(e.message||'Salvataggio non riuscito.');}finally{lock.current=false;setBusy(false);}}
   const nomePeriodo=vista==='settimana'?`${dataISO(giorni[0]).split('-').reverse().join('/')} – ${dataISO(ultimo).split('-').reverse().join('/')}`:periodo.toLocaleDateString('it-IT',{month:'long',year:'numeric'});
