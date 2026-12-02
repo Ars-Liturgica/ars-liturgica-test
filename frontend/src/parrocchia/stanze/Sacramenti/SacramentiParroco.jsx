@@ -3452,7 +3452,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
       ) : sezione === "incontri" ? (
         <CalendarioCatechismo key={[parrocchiaId, impostazioni.anno].join("-")} parrocchiaId={parrocchiaId} annoPastorale={impostazioni.anno} />
       ) : sezione === "presenze" ? (
-        <RegistroPresenze key={[parrocchiaId, impostazioni.anno].join("-")} parrocchiaId={parrocchiaId} annoPastorale={impostazioni.anno} />
+        <RegistroPresenze key={[parrocchiaId, impostazioni.anno].join("-")} parrocchiaId={parrocchiaId} annoPastorale={impostazioni.anno} nomeParrocchia={nomeParrocchia} />
       ) : sezione === "comunicazioni" ? (
         <AttivitaCatechismoParroco parrocchiaId={parrocchiaId}
           annoPastorale={impostazioni.anno} durata={impostazioni.durata} />
