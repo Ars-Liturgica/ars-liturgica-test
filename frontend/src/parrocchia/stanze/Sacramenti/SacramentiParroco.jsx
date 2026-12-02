@@ -1,3 +1,4 @@
+import RegistroPresenze from "./RegistroPresenze";
 import CalendarioCatechismo from "./CalendarioCatechismo";
 import React, { useEffect, useRef, useState } from "react";
 import { supabase } from "../../../supabaseClient";
@@ -3450,6 +3451,8 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
           parrocchiaId={parrocchiaId} annoPastorale={impostazioni.anno} durata={impostazioni.durata} />
       ) : sezione === "incontri" ? (
         <CalendarioCatechismo key={[parrocchiaId, impostazioni.anno].join("-")} parrocchiaId={parrocchiaId} annoPastorale={impostazioni.anno} />
+      ) : sezione === "presenze" ? (
+        <RegistroPresenze key={[parrocchiaId, impostazioni.anno].join("-")} parrocchiaId={parrocchiaId} annoPastorale={impostazioni.anno} />
       ) : sezione === "comunicazioni" ? (
         <AttivitaCatechismoParroco parrocchiaId={parrocchiaId}
           annoPastorale={impostazioni.anno} durata={impostazioni.durata} />
