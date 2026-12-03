@@ -2139,13 +2139,12 @@ function CalendarioCatechismoFedele({ parrocchiaId, utenteId, gruppoIniziale = "
   const [gruppi, setGruppi] = useState([]);
   const [gestibili, setGestibili] = useState([]);
   const [scelta, setScelta] = useState("");
-  const [gestione, setGestione] = useState(false);
   const [carica, setCarica] = useState(true);
   const [errore, setErrore] = useState("");
   const [versione, setVersione] = useState(0);
   useEffect(() => {
     let attivo = true;
-    setCarica(true); setErrore(""); setGruppi([]); setGestibili([]); setScelta(""); setGestione(false);
+    setCarica(true); setErrore(""); setGruppi([]); setGestibili([]); setScelta("");
     (async () => {
       try {
         if (!parrocchiaId || !utenteId) throw new Error("Profilo non disponibile.");
@@ -2164,16 +2163,12 @@ function CalendarioCatechismoFedele({ parrocchiaId, utenteId, gruppoIniziale = "
   }, [parrocchiaId, utenteId, gruppoIniziale, versione]);
   const gruppo = gruppi.find(g => g.id === scelta);
   return <section style={{textAlign:"left",width:"100%",minWidth:0}}>
-    <p>Consulta gli appuntamenti del tuo gruppo di catechismo. Questo calendario è distinto dal calendario generale della parrocchia.</p>
     {carica && <p role="status">Caricamento dei gruppi…</p>}
     {errore && <p role="alert" className="ars-sac-errore">{errore} <button type="button" className="ars-sac-azione" onClick={()=>setVersione(v=>v+1)}>Riprova</button></p>}
     {!carica && !errore && !gruppi.length && <p>Non risultano ancora gruppi associati al tuo profilo.</p>}
-    {!carica && !errore && gestibili.length > 0 && <div className="ars-sac-azioni">
-      <button type="button" className="ars-sac-azione" onClick={()=>setGestione(v=>!v)}>{gestione ? "Torna alla consultazione" : "Gestisci appuntamenti dei miei gruppi"}</button>
-    </div>}
-    {!carica && !errore && gestione && gestibili.length > 0 ? <CalendarioCatechismo key={`gestione:${parrocchiaId}:${utenteId}`} parrocchiaId={parrocchiaId} utenteId={utenteId} /> :
+    {!carica && !errore && gestibili.length > 0 ? <CalendarioCatechismo key={`gestione:${parrocchiaId}:${utenteId}`} parrocchiaId={parrocchiaId} utenteId={utenteId} /> :
       !carica && !errore && gruppo && <>
-        <label className="ars-sac-campo"><span>Gruppo di catechismo</span><select value={scelta} onChange={e=>setScelta(e.target.value)}>{gruppi.map(g=><option key={g.id} value={g.id}>{g.nome} · {g.anno_pastorale}</option>)}</select></label>
+        {gruppi.length > 1 && <label className="ars-sac-campo"><span>Gruppo di catechismo</span><select value={scelta} onChange={e=>setScelta(e.target.value)}>{gruppi.map(g=><option key={g.id} value={g.id}>{g.nome} · {g.anno_pastorale}</option>)}</select></label>}
         <CalendarioCatechismo key={gruppo.id} parrocchiaId={parrocchiaId} utenteId={utenteId} gruppoAnnualeId={gruppo.id} nomeGruppo={gruppo.nome} annoPastorale={gruppo.anno_pastorale} solaLettura />
       </>}
   </section>;
@@ -2207,9 +2202,12 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
   const nomeAttuale = nomeParrocchia || (typeof window !== "undefined" ? localStorage.getItem("ars_nome_parrocchia") : "") || "La tua Parrocchia";
   const sacramento = sacramenti.find(s => s.id === scelto);
   const [abilitazionePresenze, setAbilitazionePresenze] = useState(null);
+  const [errorePresenze, setErrorePresenze] = useState("");
+  const [verificaPresenze, setVerificaPresenze] = useState(0);
   useEffect(() => {
     let attivo = true;
     setAbilitazionePresenze(null);
+    setErrorePresenze("");
     if (scelto !== "comunione" || !parrocchiaAttuale || !utenteAttuale) return;
     (async () => {
       try {
@@ -2219,10 +2217,10 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
         });
         if (error) throw error;
         if (attivo) setAbilitazionePresenze({parrocchia:parrocchiaAttuale,utente:utenteAttuale,abilitato:Array.isArray(data) && data.some(g=>g.catechista===true)});
-      } catch (e) { if (attivo) setAbilitazionePresenze(null); }
+      } catch (e) { if (attivo) { setAbilitazionePresenze(null); setErrorePresenze(e.message || "Verifica dei gruppi non riuscita."); } }
     })();
     return () => { attivo = false; };
-  }, [scelto, parrocchiaAttuale, utenteAttuale]);
+  }, [scelto, parrocchiaAttuale, utenteAttuale, verificaPresenze]);
   const puoRegistrare = abilitazionePresenze?.parrocchia===parrocchiaAttuale && abilitazionePresenze?.utente===utenteAttuale && abilitazionePresenze?.abilitato===true;
   const cardVisibili = sottocardComunione.filter(s=>s.id!=="presenze" || puoRegistrare);
   const sottocard = cardVisibili.find(s => s.id === sottocardScelta);
@@ -2253,6 +2251,7 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
         </div>
       ) : sacramento.id === "comunione" && !sottocard ? (
         <section aria-label="Funzioni Prima Comunione">
+          {errorePresenze && <p role="alert" className="ars-sac-errore">{errorePresenze} <button type="button" className="ars-sac-azione" onClick={()=>setVerificaPresenze(v=>v+1)}>Riprova</button></p>}
           <div className="ars-sac-griglia ars-sac-griglia-sottocard">
             {cardVisibili.map(s => <button type="button" className="ars-sac-card ars-sac-card-sezione" key={s.id}
               onClick={() => setSottocardScelta(s.id)}>
