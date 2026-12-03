@@ -1,0 +1,87 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { supabase } from '../../../supabaseClient';
+
+const CARDS = [
+ ['▦','Programmazione celebrazioni','Date, orari e comunicandi'],
+ ['▤','Preparazione','Confessioni, prove e ritiri'],
+ ['✝','Organizzazione liturgica','Letture, preghiere, canti e offertorio'],
+ ['♧','Indicazioni alle famiglie','Informazioni e disposizioni'],
+ ['▧','Elenchi e attestati','Documenti e stampe'],
+ ['✓','Conclusione del percorso','Registrazione del sacramento e archivio']
+];
+const stati={bozza:'Bozza',pubblicata:'Pubblicata',annullata:'Annullata',conclusa:'Conclusa'};
+const dataLocale=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const dataTesto=d=>d?new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):'';
+const oraTesto=o=>String(o||'').slice(0,5);
+const nuovo=()=>({id:null,titolo:'Prima Comunione',data:dataLocale(new Date()),ora:'10:30',luogo:'',annotazioni:''});
+const lista=x=>Array.isArray(x)?x:[];
+
+export default function VersoPrimaComunione({parrocchiaId,annoPastorale,utenteId=null,solaLettura=false}) {
+ const sessione=utenteId?sessionStorage.getItem('ars_sessione_chat'):null;
+ const [pagina,setPagina]=useState(null);
+ const [gruppi,setGruppi]=useState([]),[celebrazioni,setCelebrazioni]=useState([]);
+ const [parroco,setParroco]=useState(false),[anno,setAnno]=useState('');
+ const [carica,setCarica]=useState(false),[errore,setErrore]=useState(''),[messaggio,setMessaggio]=useState('');
+ const [versione,setVersione]=useState(0),[busy,setBusy]=useState(false);
+ const [form,setForm]=useState(null),[aperta,setAperta]=useState(null),[selezionati,setSelezionati]=useState([]);
+ const lock=useRef(false),contesto=useRef(null);
+ const chiave=JSON.stringify([parrocchiaId,utenteId,solaLettura,sessione]);
+ contesto.current=chiave;
+ const args={p_parrocchia_id:parrocchiaId,...(utenteId?{p_utente_id:utenteId,p_sessione:sessione}:{})};
+ async function rpc(nome,parametri){const {data,error}=await supabase.rpc('ars_comunione_celebrazioni_'+nome,parametri);if(error)throw error;if(!data?.ok)throw new Error(data?.messaggio||'Operazione non confermata.');return data;}
+ useEffect(()=>{setPagina(null);setForm(null);setAperta(null);setSelezionati([]);setMessaggio('');setErrore('');setGruppi([]);setCelebrazioni([]);setParroco(false);setAnno('');},[chiave]);
+ useEffect(()=>{
+  if(pagina!==0)return;
+  let attivo=true;setCarica(true);setErrore('');
+  (async()=>{try{
+   if(!parrocchiaId||(solaLettura&&!utenteId))throw new Error('Profilo non disponibile.');
+   if(solaLettura){const d=await rpc('fedele',args);if(attivo){setCelebrazioni(lista(d.celebrazioni));setAnno(d.anno_pastorale||'');}}
+   else {const [g,c]=await Promise.all([rpc('gruppi',args),rpc('elenco',args)]);if(attivo){setGruppi(lista(g.gruppi));setCelebrazioni(lista(c.celebrazioni));setParroco(g.parroco===true);setAnno(c.anno_pastorale||g.anno_pastorale||'');}}
+  }catch(e){if(attivo){setGruppi([]);setCelebrazioni([]);setErrore(e.message||'Dati non disponibili.');}}finally{if(attivo)setCarica(false);}})();
+  return()=>{attivo=false;};
+ },[pagina,chiave,versione]);
+ const ragazzi=gruppi.flatMap(g=>lista(g.ragazzi).map(r=>({...r,gruppo:g.nome})));
+ const corrente=celebrazioni.find(c=>c.id===aperta);
+ const assegnati=ragazzi.filter(r=>r.celebrazione_id===aperta);
+ const disponibili=ragazzi.filter(r=>r.celebrazione_id!==aperta);
+ const condivisa=c=>!parroco&&Number(c.numero_comunicandi)>ragazzi.filter(r=>r.celebrazione_id===c.id).length;
+ const puoCreare=parroco||gruppi.length>0;
+ function torna(){setPagina(null);setForm(null);setAperta(null);setSelezionati([]);setMessaggio('');setErrore('');}
+ function apri(c){setAperta(c.id);setSelezionati([]);setForm(null);setMessaggio('');setErrore('');}
+ async function azione(nome,parametri,dopo){if(lock.current)return;const origine=chiave;lock.current=true;setBusy(true);setErrore('');setMessaggio('');try{const d=await rpc(nome,parametri);if(contesto.current===origine){dopo?.(d);setMessaggio(d.messaggio||'Operazione completata.');setVersione(v=>v+1);}}catch(e){if(contesto.current===origine)setErrore(e.message||'Operazione non riuscita.');}finally{lock.current=false;setBusy(false);}}
+ function salva(e){e.preventDefault();if(!form)return;const p={...args,p_titolo:form.titolo.trim(),p_data:form.data,p_ora:form.ora,p_luogo:form.luogo.trim()||null,p_annotazioni:form.annotazioni.trim()||null};if(form.id)p.p_celebrazione_id=form.id;azione(form.id?'modifica':'crea',p,d=>{setAperta(d.celebrazione_id||form.id);setForm(null);setSelezionati([]);});}
+ function seleziona(ids,checked){setSelezionati(s=>checked?[...new Set([...s,...ids])]:s.filter(id=>!ids.includes(id)));}
+ function assegna(){if(!corrente||!selezionati.length)return;const spostati=disponibili.filter(r=>selezionati.includes(r.bambino_id)&&r.celebrazione_id);if(spostati.length&&!window.confirm(`Spostare ${spostati.length} comunicandi dalla precedente celebrazione?`))return;azione('assegna',{...args,p_celebrazione_id:corrente.id,p_bambini:selezionati},()=>setSelezionati([]));}
+ function rimuovi(r){if(window.confirm(`Rimuovere ${r.nome} ${r.cognome} da questa celebrazione?`))azione('rimuovi',{...args,p_celebrazione_id:corrente.id,p_bambini:[r.bambino_id]},()=>setSelezionati([]));}
+ function pubblica(c){if(window.confirm('Pubblicare la celebrazione e informare le famiglie interessate?'))azione('pubblica',{p_parrocchia_id:parrocchiaId,p_celebrazione_id:c.id});}
+ function annulla(c){if(window.confirm(c.stato==='pubblicata'?'Annullare la celebrazione e informare le famiglie? I comunicandi torneranno da assegnare.':'Annullare questa bozza? I comunicandi torneranno da assegnare.'))azione('annulla',{p_parrocchia_id:parrocchiaId,p_celebrazione_id:c.id},()=>{setAperta(null);setSelezionati([]);setForm(null);});}
+ const bloccato=busy||carica;
+ const cambia=(k,v)=>setForm(f=>({...f,[k]:v}));
+ return <section className="ars-vpc"><style>{CSS}</style>
+ {pagina===null?<><div className="vpc-hero"><span aria-hidden="true">✝</span><h2>Verso la Prima Comunione</h2><p>Preparazione, organizzazione e celebrazione del sacramento</p></div><div className="vpc-cards">{CARDS.map(([icona,titolo,sotto],i)=><button type="button" className="vpc-card" key={titolo} onClick={()=>{setPagina(i);setMessaggio('');setErrore('');}}><span className="vpc-icon" aria-hidden="true">{icona}</span><strong>{titolo}</strong><span>{sotto}</span><span className="vpc-arrow" aria-hidden="true">›</span>{i!==0&&<small>In preparazione</small>}</button>)}</div></>:<>
+ <header className="vpc-head"><button type="button" disabled={busy} onClick={torna}>‹ Indietro</button><div><h3>{CARDS[pagina][1]}</h3><p>{CARDS[pagina][2]}</p></div></header>
+ {pagina!==0?<p className="vpc-panel">Questa sezione sarà disponibile al completamento dello sviluppo.</p>:<>
+ <div className="vpc-toolbar"><strong>Anno pastorale {anno||annoPastorale||''}</strong>{!solaLettura&&<button type="button" className="vpc-primary" disabled={bloccato||!puoCreare||!!errore} onClick={()=>{setForm(nuovo());setAperta(null);setSelezionati([]);setMessaggio('');}}>+ Nuova celebrazione</button>}</div>
+ <details className="vpc-panel"><summary>Come utilizzare questa pagina</summary><p>{solaLettura?'Qui trovi le informazioni sulle celebrazioni pubblicate che riguardano te o i tuoi figli.':'Crea una celebrazione scegliendo data e orario. Aprila per assegnare i ragazzi singolarmente o per gruppo. I gruppi di catechismo non vengono modificati. Il parroco pubblica le celebrazioni quando sono pronte.'}</p></details>
+ {carica&&<p role="status">Caricamento…</p>}{messaggio&&<p role="status" className="vpc-success">{messaggio}</p>}{errore&&<p role="alert" className="vpc-error">{errore} <button type="button" disabled={busy} onClick={()=>setVersione(v=>v+1)}>Aggiorna</button></p>}
+ {!carica&&solaLettura&&<>{!celebrazioni.length&&!errore&&<p className="vpc-panel">Non ci sono ancora celebrazioni pubblicate per te.</p>}{celebrazioni.map(c=><article className="vpc-panel" key={`${c.celebrazione_id}-${c.bambino_id}`}><h4>{c.titolo}</h4><strong>{c.nome} {c.cognome}</strong><p>{dataTesto(c.data)} · Ore {oraTesto(c.ora)}</p>{c.luogo&&<p>{c.luogo}</p>}{c.gruppo&&<p>Gruppo: {c.gruppo}</p>}</article>)}</>}
+ {!solaLettura&&!carica&&<>
+ {form&&<form className="vpc-panel" onSubmit={salva}><h4>{form.id?'Modifica celebrazione':'Nuova celebrazione'}</h4><fieldset disabled={busy}><label>Titolo<input required maxLength={200} value={form.titolo} onChange={e=>cambia('titolo',e.target.value)}/></label><div className="vpc-fields"><label>Data<input type="date" required value={form.data} onChange={e=>cambia('data',e.target.value)}/></label><label>Orario<input type="time" required value={form.ora} onChange={e=>cambia('ora',e.target.value)}/></label></div><label>Luogo (facoltativo)<input value={form.luogo} onChange={e=>cambia('luogo',e.target.value)}/></label><label>Annotazioni interne<textarea rows={3} value={form.annotazioni} onChange={e=>cambia('annotazioni',e.target.value)}/></label></fieldset><div className="vpc-actions"><button type="button" disabled={busy} onClick={()=>setForm(null)}>Chiudi</button><button type="submit" disabled={busy} className="vpc-primary">{busy?'Salvataggio…':'Salva celebrazione'}</button></div></form>}
+ {!celebrazioni.length&&!form&&!errore&&<p className="vpc-panel">Nessuna celebrazione programmata. {puoCreare?'Premi “Nuova celebrazione” per iniziare.':''}</p>}
+ {gruppi.length>0&&<div className="vpc-counts"><span><strong>{ragazzi.length}</strong> Comunicandi disponibili</span><span><strong>{ragazzi.filter(r=>!r.celebrazione_id).length}</strong> Da assegnare</span></div>}
+ {celebrazioni.map(c=><article className="vpc-event" key={c.id}><button type="button" className="vpc-eventopen" aria-expanded={aperta===c.id} disabled={busy} onClick={()=>aperta===c.id?(setAperta(null),setSelezionati([]),setForm(null)):apri(c)}><span className="vpc-date"><small>{new Date(c.data+'T12:00:00').toLocaleDateString('it-IT',{weekday:'short'})}</small><strong>{c.data?.slice(8,10)}</strong><small>{new Date(c.data+'T12:00:00').toLocaleDateString('it-IT',{month:'short',year:'numeric'})}</small></span><span className="vpc-eventtext"><strong>{c.titolo}</strong><span>Ore {oraTesto(c.ora)}{c.luogo&&` · ${c.luogo}`}</span><span>{c.numero_comunicandi} comunicandi</span></span><span className={'vpc-state '+c.stato}>{stati[c.stato]||c.stato}</span><span aria-hidden="true">{aperta===c.id?'⌃':'›'}</span></button>
+ {aperta===c.id&&<div className="vpc-detail">{c.annotazioni&&<p className="vpc-note">{c.annotazioni}</p>}
+ <div className="vpc-actions">{c.modificabile&&!condivisa(c)&&puoCreare&&<button type="button" disabled={busy} onClick={()=>{setForm({id:c.id,titolo:c.titolo,data:c.data,ora:oraTesto(c.ora),luogo:c.luogo||'',annotazioni:c.annotazioni||''});}}>Modifica dati</button>}{!utenteId&&parroco&&c.modificabile&&c.stato==='bozza'&&<button type="button" className="vpc-primary" disabled={busy||!Number(c.numero_comunicandi)} onClick={()=>pubblica(c)}>Pubblica</button>}{!utenteId&&parroco&&c.modificabile&&<button type="button" className="vpc-danger" disabled={busy} onClick={()=>annulla(c)}>Annulla celebrazione</button>}</div>
+ {condivisa(c)&&<p>La modifica dei dati della celebrazione condivisa è riservata al parroco.</p>}
+ <h4>Comunicandi assegnati {parroco?'':'dei tuoi gruppi'} ({assegnati.length})</h4>{!assegnati.length&&<p>Nessun ragazzo assegnato tra quelli disponibili.</p>}{assegnati.map(r=><div className="vpc-person" key={r.bambino_id}><span>{r.cognome} {r.nome} <small>· {r.gruppo}</small></span>{c.modificabile&&<button type="button" disabled={busy} onClick={()=>rimuovi(r)}>Rimuovi</button>}</div>)}
+ {c.modificabile&&<><h4>Assegna comunicandi</h4><p>Seleziona un intero gruppo oppure singoli ragazzi. Puoi anche spostare quelli già assegnati ad altre celebrazioni modificabili.</p>{gruppi.map(g=>{const rr=lista(g.ragazzi).filter(r=>r.celebrazione_id!==c.id&&(!r.celebrazione_id||celebrazioni.some(x=>x.id===r.celebrazione_id&&(x.modificabile||x.stato==='annullata'))));const ids=rr.map(r=>r.bambino_id);return rr.length>0&&<fieldset className="vpc-group" key={g.id} disabled={busy}><legend>{g.nome}</legend><label className="vpc-check"><input type="checkbox" checked={ids.every(id=>selezionati.includes(id))} onChange={e=>seleziona(ids,e.target.checked)}/> Seleziona tutto il gruppo disponibile</label>{rr.map(r=><label className="vpc-check" key={r.bambino_id}><input type="checkbox" checked={selezionati.includes(r.bambino_id)} onChange={e=>seleziona([r.bambino_id],e.target.checked)}/><span>{r.cognome} {r.nome}{r.celebrazione_id&&<small> · Già assegnato: {dataTesto(celebrazioni.find(x=>x.id===r.celebrazione_id)?.data)}</small>}</span></label>)}</fieldset>;})}<button type="button" className="vpc-primary" disabled={busy||!selezionati.length} onClick={assegna}>Assegna selezionati ({selezionati.length})</button></>}
+ </div>}
+ </article>)}
+ <p className="vpc-note">Le bozze sono riservate agli operatori. Le celebrazioni pubblicate sono visibili anche alle famiglie e ai ragazzi interessati.</p>
+ </>}
+ </>}
+ </>}
+ </section>;
+}
+
+const CSS=`.ars-vpc{color:#243c40;text-align:left;min-width:0}.ars-vpc *{box-sizing:border-box}.ars-vpc h2,.ars-vpc h3,.ars-vpc h4{font-family:Georgia,serif;color:#69302b}.ars-vpc h2{font-size:clamp(1.7rem,4vw,2.5rem);margin:8px 0}.ars-vpc h3{font-size:1.55rem;margin:0}.ars-vpc h4{font-size:1.15rem;margin:12px 0}.ars-vpc p{margin:8px 0;line-height:1.5}.ars-vpc button{font:inherit;color:#79551f;background:#fffdf8;border:1px solid #c7b38d;border-radius:8px;padding:9px 13px;cursor:pointer}.ars-vpc button:disabled{opacity:.55;cursor:default}.ars-vpc button:focus-visible,.ars-vpc input:focus-visible{outline:2px solid #94651b;outline-offset:2px}.ars-vpc .vpc-primary{background:#865b22;border-color:#865b22;color:#fff;font-weight:700}.ars-vpc .vpc-hero{background:#fffaf0;border:1px solid #e4d7bf;border-radius:16px;padding:24px;text-align:center;margin-bottom:18px}.ars-vpc .vpc-hero>span{font-size:2.5rem;color:#986a20}.ars-vpc .vpc-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.ars-vpc .vpc-card{position:relative;text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-height:145px;padding:18px 34px 18px 18px;background:#fffcf5;color:#243c40;border-color:#e2d5bf;box-shadow:0 3px 8px #70532312}.ars-vpc .vpc-card:hover{border-color:#a77b28;background:#fff4db}.ars-vpc .vpc-card strong{font-size:1.15rem;color:#69302b}.ars-vpc .vpc-icon{font-size:2rem;color:#986a20}.ars-vpc .vpc-arrow{position:absolute;right:14px;top:50%;font-size:1.6rem;color:#986a20}.ars-vpc small{color:#62584b}.ars-vpc .vpc-head{display:flex;align-items:center;gap:14px;background:#865b22;border-radius:12px;padding:16px;color:#fff}.ars-vpc .vpc-head h3{color:#fff}.ars-vpc .vpc-head p{margin:4px 0}.ars-vpc .vpc-toolbar,.ars-vpc .vpc-actions,.ars-vpc .vpc-counts{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:14px 0}.ars-vpc .vpc-toolbar{justify-content:space-between}.ars-vpc .vpc-counts>span{padding:10px 14px;background:#fffaf0;border:1px solid #e4d7bf;border-radius:8px}.ars-vpc .vpc-panel,.ars-vpc .vpc-event{background:#fffdf8;border:1px solid #ded5c4;border-radius:12px;margin:12px 0;padding:14px}.ars-vpc summary{cursor:pointer;font-weight:700}.ars-vpc .vpc-event{padding:0;overflow:hidden}.ars-vpc .vpc-eventopen{width:100%;display:flex;align-items:center;gap:12px;text-align:left;border:0;background:transparent;color:#243c40;padding:14px}.ars-vpc .vpc-date{flex-shrink:0;min-width:74px;padding:9px;background:#f8eedb;border-radius:9px;text-align:center;display:flex;flex-direction:column;color:#69302b}.ars-vpc .vpc-date strong{font-size:1.8rem}.ars-vpc .vpc-eventtext{display:flex;flex:1;min-width:0;flex-direction:column;gap:5px;overflow-wrap:anywhere}.ars-vpc .vpc-eventtext strong{font-size:1.1rem}.ars-vpc .vpc-state{font-size:.82rem;padding:5px 8px;border-radius:6px;background:#e8e5df;color:#453f37}.ars-vpc .vpc-state.pubblicata{background:#deeedc;color:#24552f}.ars-vpc .vpc-state.annullata{background:#f9e3df;color:#932d29}.ars-vpc .vpc-detail{border-top:1px solid #ded5c4;padding:14px}.ars-vpc fieldset{border:0;min-width:0;padding:0}.ars-vpc label{display:flex;flex-direction:column;gap:5px;margin:8px 0}.ars-vpc input:not([type=checkbox]),.ars-vpc textarea{width:100%;padding:9px;border:1px solid #c7b38d;border-radius:7px;background:white;color:#243c40;font:inherit}.ars-vpc .vpc-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.ars-vpc .vpc-group{border:1px solid #ded5c4;border-radius:8px;padding:10px;margin:12px 0}.ars-vpc legend{font-weight:bold;padding:0 6px}.ars-vpc .vpc-check{flex-direction:row;align-items:center;gap:9px}.ars-vpc .vpc-person{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid #eee5d7;padding:8px 0}.ars-vpc .vpc-error,.ars-vpc .vpc-danger{color:#a02d28}.ars-vpc .vpc-success{color:#285d48}.ars-vpc .vpc-note{background:#f4f1eb;border-radius:8px;padding:10px;color:#51483b;white-space:pre-wrap}@media(max-width:550px){.ars-vpc .vpc-cards{grid-template-columns:1fr;gap:10px}.ars-vpc .vpc-card{min-height:110px}.ars-vpc .vpc-eventopen{flex-wrap:wrap;gap:8px}.ars-vpc .vpc-eventtext{min-width:120px}.ars-vpc .vpc-head{flex-wrap:wrap}.ars-vpc .vpc-fields{grid-template-columns:1fr}}`;
