@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import CalendarioCatechismo from "./CalendarioCatechismo";
+import RegistroPresenze from "./RegistroPresenze";
 import { supabase } from "../../../supabaseClient";
 import { IscrizioneOrdinaria } from "../AttivitaGruppi/AttivitaGruppiFedele";
 import IscrizioneGrestFedele from "../AttivitaGruppi/IscrizioneGrestFedele";
@@ -22,6 +23,7 @@ const sottocardComunione = [
   { id: "iscrizioni", nome: "Iscrizioni e rinnovi", descrizione: "Domande, rinnovi e documenti", simbolo: "✎" },
   { id: "gruppo", nome: "Il mio gruppo e chat", descrizione: "Dialogo con catechisti e parroco", simbolo: "☏" },
   { id: "calendario", nome: "Calendario del Catechismo", descrizione: "Incontri e scadenze del percorso", simbolo: "▦" },
+  { id: "presenze", nome: "Registro presenze", descrizione: "Appello e situazione presenze", simbolo: "☑" },
   { id: "comunicazioni", nome: "Attività del catechismo", descrizione: "Sondaggi e Fabbrica delle idee", simbolo: "🌈" },
   { id: "pagamenti", nome: "Quote e pagamenti", descrizione: "Situazione e ricevute", simbolo: "€" },
   { id: "celebrazioni", nome: "Celebrazioni", descrizione: "Preparazione e Prima Comunione", simbolo: "✝" },
@@ -2185,6 +2187,8 @@ function DettaglioSottocard({ sezione, parrocchiaId, utenteId, nomeParrocchia, o
       return <IlMioGruppoComunione parrocchiaId={parrocchiaId} utenteId={utenteId} />;
     case "calendario":
       return <CalendarioCatechismoFedele parrocchiaId={parrocchiaId} utenteId={utenteId} />;
+    case "presenze":
+      return <RegistroPresenze parrocchiaId={parrocchiaId} utenteId={utenteId} nomeParrocchia={nomeParrocchia} />;
     case "comunicazioni":
       return <AttivitaCatechismoFedele parrocchiaId={parrocchiaId} utenteId={utenteId} />;
     case "pagamenti":
@@ -2202,7 +2206,26 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
   const utenteAttuale = utenteId || (typeof window !== "undefined" ? localStorage.getItem("ars_utente_id") : null);
   const nomeAttuale = nomeParrocchia || (typeof window !== "undefined" ? localStorage.getItem("ars_nome_parrocchia") : "") || "La tua Parrocchia";
   const sacramento = sacramenti.find(s => s.id === scelto);
-  const sottocard = sottocardComunione.find(s => s.id === sottocardScelta);
+  const [abilitazionePresenze, setAbilitazionePresenze] = useState(null);
+  useEffect(() => {
+    let attivo = true;
+    setAbilitazionePresenze(null);
+    if (scelto !== "comunione" || !parrocchiaAttuale || !utenteAttuale) return;
+    (async () => {
+      try {
+        const {data,error} = await supabase.rpc("ars_comunione_calendario_gruppi_fedele", {
+          p_parrocchia_id: parrocchiaAttuale, p_utente_id: utenteAttuale,
+          p_sessione: sessionStorage.getItem("ars_sessione_chat")
+        });
+        if (error) throw error;
+        if (attivo) setAbilitazionePresenze({parrocchia:parrocchiaAttuale,utente:utenteAttuale,abilitato:Array.isArray(data) && data.some(g=>g.catechista===true)});
+      } catch (e) { if (attivo) setAbilitazionePresenze(null); }
+    })();
+    return () => { attivo = false; };
+  }, [scelto, parrocchiaAttuale, utenteAttuale]);
+  const puoRegistrare = abilitazionePresenze?.parrocchia===parrocchiaAttuale && abilitazionePresenze?.utente===utenteAttuale && abilitazionePresenze?.abilitato===true;
+  const cardVisibili = sottocardComunione.filter(s=>s.id!=="presenze" || puoRegistrare);
+  const sottocard = cardVisibili.find(s => s.id === sottocardScelta);
   const tornaIndietro = () => {
     if (sottocardScelta) { setSottocardScelta(null); return; }
     if (sacramento) { setScelto(null); return; }
@@ -2231,7 +2254,7 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
       ) : sacramento.id === "comunione" && !sottocard ? (
         <section aria-label="Funzioni Prima Comunione">
           <div className="ars-sac-griglia ars-sac-griglia-sottocard">
-            {sottocardComunione.map(s => <button type="button" className="ars-sac-card ars-sac-card-sezione" key={s.id}
+            {cardVisibili.map(s => <button type="button" className="ars-sac-card ars-sac-card-sezione" key={s.id}
               onClick={() => setSottocardScelta(s.id)}>
               <span className="ars-sac-mini-simbolo" aria-hidden="true">{s.simbolo}</span>
               <strong>{s.nome}</strong><span className="ars-sac-descrizione">{s.descrizione}</span>
