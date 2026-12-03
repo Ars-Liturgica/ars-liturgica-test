@@ -1,5 +1,6 @@
 import RegistroPresenze from "./RegistroPresenze";
 import CalendarioCatechismo from "./CalendarioCatechismo";
+import VersoPrimaComunione from "./VersoPrimaComunione";
 import React, { useEffect, useRef, useState } from "react";
 import { supabase } from "../../../supabaseClient";
 import { useGestioneChatGruppo, GestioneChatGruppo } from "./SacramentiFedele";
@@ -22,7 +23,7 @@ const sezioniComunione = [
   { id: "incontri", nome: "Calendario incontri", descrizione: "Date e appuntamenti" },
   { id: "presenze", nome: "Presenze", descrizione: "Registro degli incontri" },
   { id: "comunicazioni", nome: "Attività del catechismo", descrizione: "Sondaggi, adesioni e Fabbrica delle idee" },
-  { id: "celebrazioni", nome: "Celebrazioni", descrizione: "Preparazione alla Prima Comunione" },
+  { id: "celebrazioni", nome: "Verso la Prima Comunione", descrizione: "Preparazione, organizzazione e celebrazione del sacramento" },
 ];
 
 function Simbolo({ tipo }) {
@@ -3456,6 +3457,8 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
       ) : sezione === "comunicazioni" ? (
         <AttivitaCatechismoParroco parrocchiaId={parrocchiaId}
           annoPastorale={impostazioni.anno} durata={impostazioni.durata} />
+      ) : sezione === "celebrazioni" ? (
+        <VersoPrimaComunione key={[parrocchiaId, impostazioni.anno].join("-")} parrocchiaId={parrocchiaId} annoPastorale={impostazioni.anno} />
       ) : sezione === "quote" ? (
         <QuoteComunioneParroco key={parrocchiaId} parrocchiaId={parrocchiaId} annoAttivo={impostazioni.anno} nomeParrocchia={nomeParrocchia} onGestisciPagamenti={onGestisciPagamentiComunione || setAnnoGestioneEconomica} tornaDashboard={tornaDashboard} sezioneIniziale={ripresaSituazioneEconomica ? "situazione" : "quote"} />
       ) : sezione === "iscrizioni" ? (
