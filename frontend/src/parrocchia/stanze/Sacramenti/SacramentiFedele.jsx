@@ -2175,7 +2175,7 @@ function CalendarioCatechismoFedele({ parrocchiaId, utenteId, gruppoIniziale = "
   </section>;
 }
 
-function DettaglioSottocard({ sezione, parrocchiaId, utenteId, nomeParrocchia, onApriQuote }) {
+function DettaglioSottocard({ sezione, parrocchiaId, utenteId, nomeParrocchia, onApriQuote, catechista = false, ruoloVerificato = false }) {
   switch (sezione) {
     case "iscrizioni":
       return <ModuloComunione parrocchiaId={parrocchiaId} utenteId={utenteId} nomeParrocchia={nomeParrocchia} onApriQuote={onApriQuote} />;
@@ -2190,7 +2190,8 @@ function DettaglioSottocard({ sezione, parrocchiaId, utenteId, nomeParrocchia, o
     case "pagamenti":
       return <QuotePagamentiComunioneFedele parrocchiaId={parrocchiaId} utenteId={utenteId} nomeParrocchia={nomeParrocchia} />;
     case "celebrazioni":
-      return <VersoPrimaComunione key={`${parrocchiaId}:${utenteId}:fedele`} parrocchiaId={parrocchiaId} utenteId={utenteId} solaLettura />;
+      if (!ruoloVerificato) return <p role="status">Verifica del profilo in corso. Se necessario, torna alla Prima Comunione e riprova.</p>;
+      return <VersoPrimaComunione key={`${parrocchiaId}:${utenteId}:${catechista ? "catechista" : "fedele"}`} parrocchiaId={parrocchiaId} utenteId={utenteId} solaLettura={!catechista} />;
     default: return null;
   }
 }
@@ -2266,6 +2267,7 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
           <h3>{sottocard.nome}</h3>
           <DettaglioSottocard sezione={sottocard.id} parrocchiaId={parrocchiaAttuale}
             utenteId={utenteAttuale} nomeParrocchia={nomeAttuale}
+            catechista={puoRegistrare} ruoloVerificato={abilitazionePresenze?.parrocchia === parrocchiaAttuale && abilitazionePresenze?.utente === utenteAttuale}
             onApriQuote={() => setSottocardScelta("pagamenti")} />
         </section>
       ) : (
