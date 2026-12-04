@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import CalendarioCatechismo from "./CalendarioCatechismo";
 import RegistroPresenze from "./RegistroPresenze";
+import VersoPrimaComunione from "./VersoPrimaComunione";
 import { supabase } from "../../../supabaseClient";
 import { IscrizioneOrdinaria } from "../AttivitaGruppi/AttivitaGruppiFedele";
 import IscrizioneGrestFedele from "../AttivitaGruppi/IscrizioneGrestFedele";
@@ -2189,7 +2190,7 @@ function DettaglioSottocard({ sezione, parrocchiaId, utenteId, nomeParrocchia, o
     case "pagamenti":
       return <QuotePagamentiComunioneFedele parrocchiaId={parrocchiaId} utenteId={utenteId} nomeParrocchia={nomeParrocchia} />;
     case "celebrazioni":
-      return <><p>Informazioni sulla preparazione alla Prima Comunione, le celebrazioni e gli appuntamenti collegati.</p><p className="ars-sac-prossimamente">Le informazioni saranno pubblicate dalla parrocchia.</p></>;
+      return <VersoPrimaComunione key={`${parrocchiaId}:${utenteId}:fedele`} parrocchiaId={parrocchiaId} utenteId={utenteId} solaLettura />;
     default: return null;
   }
 }
