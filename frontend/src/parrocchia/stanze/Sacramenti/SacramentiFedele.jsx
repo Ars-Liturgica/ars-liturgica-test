@@ -2196,7 +2196,7 @@ function DettaglioSottocard({ sezione, parrocchiaId, utenteId, nomeParrocchia, o
       return <QuotePagamentiComunioneFedele parrocchiaId={parrocchiaId} utenteId={utenteId} nomeParrocchia={nomeParrocchia} />;
     case "celebrazioni":
       if (!ruoloVerificato) return <p role="status">Verifica del profilo in corso. Se necessario, torna alla Prima Comunione e riprova.</p>;
-      return <VersoPrimaComunione key={`${parrocchiaId}:${utenteId}:${catechista ? "catechista" : "fedele"}`} parrocchiaId={parrocchiaId} utenteId={utenteId} solaLettura={!catechista} />;
+      return <VersoPrimaComunione key={`${parrocchiaId}:${utenteId}:${catechista ? "catechista" : "fedele"}`} parrocchiaId={parrocchiaId} utenteId={utenteId} solaLettura={!catechista} nomeParrocchia={nomeParrocchia} />;
     default: return null;
   }
 }
