@@ -1862,7 +1862,11 @@ function BachecaIdeeComunione({ gruppo, parrocchiaId = null, utenteId = null, ge
     setErrore("");
     (async () => {
       try {
-        const { data, error } = await supabase.rpc("ars_comunione_idee_elenco", parametri);
+        const { data, error } = await supabase.rpc("ars_comunione_idee_elenco",
+          gestore ? parametri : {
+            ...parametri,
+            p_sessione: sessionStorage.getItem("ars_sessione_chat"),
+          });
         if (error) throw error;
         if (attivo) setDati(data);
       } catch (e) {
@@ -2046,6 +2050,7 @@ function AttivitaUfficialiCatechismo({ parrocchiaId, utenteId, gruppo }) {
             p_parrocchia_id: parrocchiaId,
             p_gruppo_annuale_id: gruppo.gruppo_annuale_id,
             p_utente_id: utenteId,
+            p_sessione: sessionStorage.getItem("ars_sessione_chat"),
           }),
           supabase.rpc("ars_elenco_metodi_incasso_pubblici", { p_parrocchia_id: parrocchiaId }),
         ]);
