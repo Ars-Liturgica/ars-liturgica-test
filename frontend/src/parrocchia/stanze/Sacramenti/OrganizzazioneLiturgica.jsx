@@ -1,5 +1,6 @@
 import React, {useEffect,useState} from 'react';
 import {supabase} from '../../../supabaseClient';
+import {recuperaCartaIntestata,inserisciCartaIntestata} from './StampaParrocchiale';
 const fasi=[['introduzione','Riti di introduzione'],['parola','Liturgia della Parola'],['eucaristica','Liturgia eucaristica'],['conclusione','Riti di conclusione']];
 const arr=x=>Array.isArray(x)?x:[];
 const data=d=>d?new Date(d+'T12:00:00').toLocaleDateString('it-IT'):'';
@@ -8,7 +9,7 @@ const url=u=>{try{const x=new URL(u);return ['https:','http:'].includes(x.protoc
 const vuota=f=>({fase:f,titolo:'',riferimento:'',testo:'',indicazioni:'',collegamenti:[],visibile_fedeli:true});
 export default function OrganizzazioneLiturgica({parrocchiaId,utenteId=null,solaLettura=false,nomeParrocchia=''}){
  const sessione=utenteId?sessionStorage.getItem('ars_sessione_chat'):null;
- const [elenco,S]=useState([]),[scelta,C]=useState(''),[programma,P]=useState(null),[ragazzi,R]=useState([]),[miei,M]=useState([]),[gruppi,G]=useState([]),[nome,N]=useState(nomeParrocchia),[aperte,A]=useState(solaLettura?{introduzione:true,parola:true,eucaristica:true,conclusione:true}:{parola:true}),[scelti,SC]=useState([]),[nota,NT]=useState(''),[altri,AL]=useState([]),[nuovi,NU]=useState([]),[busy,B]=useState(false),[errore,E]=useState(''),[messaggio,T]=useState(''),[edit,V]=useState(null),[generale,H]=useState(null),[origine,O]=useState(''),[persona,Q]=useState('');
+ const [elenco,S]=useState([]),[scelta,C]=useState(''),[programma,P]=useState(null),[ragazzi,R]=useState([]),[miei,M]=useState([]),[gruppi,G]=useState([]),[aperte,A]=useState(solaLettura?{introduzione:true,parola:true,eucaristica:true,conclusione:true}:{parola:true}),[scelti,SC]=useState([]),[nota,NT]=useState(''),[altri,AL]=useState([]),[nuovi,NU]=useState([]),[busy,B]=useState(false),[errore,E]=useState(''),[messaggio,T]=useState(''),[edit,V]=useState(null),[generale,H]=useState(null),[origine,O]=useState(''),[persona,Q]=useState('');
  const base={p_parrocchia_id:parrocchiaId,p_utente_id:utenteId,p_sessione:sessione};
  async function rpc(n,p){const {data,error}=await supabase.rpc(n,p);if(error)throw error;if(!data?.ok)throw new Error(data?.messaggio||'Operazione non confermata.');return data;}
  const gestione=(azione,id=scelta,dati={})=>rpc('ars_comunione_liturgia_gestione',{...base,p_azione:azione,p_celebrazione_id:id||null,p_dati:dati});
@@ -16,7 +17,7 @@ export default function OrganizzazioneLiturgica({parrocchiaId,utenteId=null,sola
  async function lavoro(fn){B(true);E('');T('');try{await fn();}catch(e){E(e.message||'Operazione non riuscita.');}finally{B(false);}}
  function mostra(d){P(d.programma||null);R(arr(d.comunicandi));V(null);H(null);}
  async function lista(){const d=await gestione('elenco',null);S(arr(d.programmi));}
- useEffect(()=>{let attivo=true;C('');P(null);S([]);G([]);M([]);N(nomeParrocchia||localStorage.getItem('ars_nome_parrocchia')||'');B(true);E('');(async()=>{try{
+ useEffect(()=>{let attivo=true;C('');P(null);S([]);G([]);M([]);B(true);E('');(async()=>{try{
  if(solaLettura){const [d,c]=await Promise.all([rpc('ars_comunione_liturgia_fedele',base),rpc('ars_comunione_celebrazioni_fedele',base)]);if(attivo){S(arr(d.programmi));G(arr(c.celebrazioni));}}
  else {const [d,g]=await Promise.all([gestione('elenco',null),rpc('ars_comunione_celebrazioni_gruppi',base)]);if(attivo){S(arr(d.programmi));G(arr(g.gruppi).flatMap(x=>arr(x.ragazzi).map(r=>({...r,gruppo:x.nome}))));}}
  }catch(e){if(attivo)E(e.message);}finally{if(attivo)B(false);}})();return()=>{attivo=false;};},[parrocchiaId,utenteId,solaLettura,sessione,nomeParrocchia]);
@@ -30,17 +31,17 @@ export default function OrganizzazioneLiturgica({parrocchiaId,utenteId=null,sola
  const w=window.open('','_blank');if(!w){E('Consenti le finestre popup per stampare.');return;}
  const doc=w.document;doc.title='Programma liturgico';doc.body.textContent='Preparazione della stampa…';
  await lavoro(async()=>{try{
- const p=partecipanti.find(r=>r.bambino_id===persona);const par=nome.trim();if(!par||par==='La tua Parrocchia')throw new Error('Nome della parrocchia non disponibile nel profilo corrente.');
+ const p=partecipanti.find(r=>r.bambino_id===persona);const carta=await recuperaCartaIntestata(parrocchiaId,nomeParrocchia);const avvisi=[];if(!carta.nome||!carta.indirizzo||!carta.telefono||!carta.email||!carta.cap||!carta.comune||!carta.provincia)avvisi.push('Intestazione parrocchiale incompleta: la stampa prosegue.');if(w.closed)return;
  const style=doc.createElement('style');style.textContent='@page{size:A4 portrait;margin:17mm}body{font:12pt Georgia,serif;color:#000}h1,h2,.center{text-align:center}h3{border-bottom:1px solid #444;margin-top:22px;break-after:avoid}h4{margin-bottom:5px;break-after:avoid}p{white-space:pre-wrap;overflow-wrap:anywhere}figure{break-inside:avoid;margin:12px 0}img{display:block;max-width:100%;max-height:210mm;width:auto;height:auto;object-fit:contain;margin:auto;filter:grayscale(1)}footer{text-align:center;margin-top:30px;font-size:10pt}';doc.head.append(style);doc.body.textContent='';
  const add=(tag,t,parent=doc.body)=>{if(!t)return;const e=doc.createElement(tag);e.textContent=t;parent.append(e);return e;};
- add('h2',par);add('h1',p?'La mia Prima Comunione':programma.titolo);const c=programma.celebrazione||{};const info=add('p',[c.titolo,data(c.data),ora(c.ora),c.luogo].filter(Boolean).join(' · '));if(info)info.className='center';
+ inserisciCartaIntestata(doc,carta);add('h1',p?'La mia Prima Comunione':programma.titolo);const c=programma.celebrazione||{};const info=add('p',[c.titolo,data(c.data),ora(c.ora),c.luogo].filter(Boolean).join(' · '));if(info)info.className='center';
  if(p){add('h2',[p.nome,p.cognome].join(' '));const g=gruppo(p.bambino_id);if(g)add('p','Gruppo: '+g).className='center';}else{const gs=[...new Set(partecipanti.map(r=>gruppo(r.bambino_id)).filter(Boolean))];if(gs.length)add('p','Gruppi: '+gs.join(', ')).className='center';}
  add('p',programma.indicazioni);let mancanti=[];
  for(const [f,t] of fasi){add('h3',t);for(const v of arr(programma.voci).filter(x=>x.fase===f&&(!p||x.visibile_fedeli))){const a=doc.createElement('article');doc.body.append(a);add('h4',v.titolo,a);add('p',v.riferimento,a);add('p',v.testo,a);add('p',v.indicazioni,a);for(const i of arr(v.incarichi).filter(i=>!p||i.bambino_id===p.bambino_id))add('p',[p?'Il mio incarico':i.nominativo,i.incarico===v.titolo?'':i.incarico,i.indicazioni].filter(Boolean).join(' — '),a);for(const k of arr(v.collegamenti)){const u=url(k.url);if(u)add('p',[k.titolo||'Materiale audio/video',u].join(': '),a);}
  for(const allegato of arr(v.allegati)){if(!(/^image\//i.test(allegato.tipo||'')||/\.(jpe?g|png|webp)$/i.test(allegato.nome||''))){add('p','Documento da aprire e stampare separatamente: '+allegato.nome,a);continue;}
  try{const t=await file('apri',v.id,{allegato_id:allegato.id});const {data:d,error}=await supabase.storage.from(t.bucket).createSignedUrl(t.percorso,300);if(error)throw error;const fig=doc.createElement('figure');const img=doc.createElement('img');img.alt=allegato.nome;fig.append(img);a.append(fig);await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Immagine non caricata')),15000);img.onload=()=>{clearTimeout(timer);resolve();};img.onerror=()=>{clearTimeout(timer);reject(new Error('Immagine non disponibile'));};img.src=d.signedUrl;}).catch(e=>{fig.remove();throw e;});}catch(e){mancanti.push(allegato.nome);add('p','Immagine non disponibile: '+allegato.nome,a);}
  }}}
- add('footer','Ars Liturgica');if(mancanti.length)T('Immagini non caricate nella stampa: '+mancanti.join(', '));if(!w.closed){w.focus();w.print();}
+ add('footer','Ars Liturgica');if(mancanti.length)avvisi.push('Immagini non caricate nella stampa: '+mancanti.join(', '));if(avvisi.length)T(avvisi.join(' '));if(!w.closed){w.focus();w.print();}
  }catch(e){if(!w.closed)w.close();throw e;}});
  }
  function apriScheda(v,f){if(edit&&!window.confirm('Chiudere la scheda corrente senza salvare le modifiche?'))return;V(v?{...v,voce_id:v.id}:{...vuota(f),ordine:Math.max(0,...arr(programma.voci).map(x=>Number(x.ordine)||0))+10});SC(arr(v?.incarichi).filter(i=>i.bambino_id).map(i=>i.bambino_id));NT('');AL(arr(v?.incarichi).filter(i=>!i.bambino_id).map(i=>({...i})));NU([]);}
