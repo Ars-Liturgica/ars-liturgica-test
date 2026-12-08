@@ -1985,7 +1985,34 @@ function AttivitaCatechismoParroco({ parrocchiaId, annoPastorale, durata }) {
 }
 
 // CARD 04 — Catechisti: gli stessi collegamenti usati dalla Card 05.
-function CatechistiComunioneParroco({ parrocchiaId, annoPastorale }) {
+function CatechistiComunioneParroco({ parrocchiaId, annoPastorale, gestioneCondivisa = false }) {
+  const [condivisioni, setCondivisioni] = useState(null);
+  const [erroreCondivisione, setErroreCondivisione] = useState("");
+  const [salvaCondivisione, setSalvaCondivisione] = useState(false);
+  const bloccoCondivisione = useRef(false);
+  useEffect(() => {
+    let vivo = true;
+    setCondivisioni(null); setErroreCondivisione("");
+    if (gestioneCondivisa || !parrocchiaId) return;
+    (async () => {
+      try {
+        const {data,error} = await supabase.rpc("ars_comunione_condivisioni_elenco", {p_parrocchia_id:parrocchiaId});
+        if(error || !Array.isArray(data)) throw error || new Error("Elenco non disponibile.");
+        if(vivo) setCondivisioni(Object.fromEntries(data.map(x=>[x.persona_parrocchia_id,x.gestione_condivisa===true])));
+      } catch(e) {if(vivo) setErroreCondivisione(e.message || "Impossibile leggere le autorizzazioni.");}
+    })();
+    return () => {vivo=false;};
+  }, [parrocchiaId, gestioneCondivisa]);
+  async function cambiaCondivisione(id, consentito) {
+    if(gestioneCondivisa || condivisioni===null || bloccoCondivisione.current) return;
+    bloccoCondivisione.current=true; setSalvaCondivisione(true); setErroreCondivisione("");
+    try {
+      const {data,error}=await supabase.rpc("ars_comunione_condividi_gestione", {p_parrocchia_id:parrocchiaId,p_persona_parrocchia_id:id,p_consentito:consentito});
+      if(error || !data?.ok) throw error || new Error("Operazione non confermata.");
+      setCondivisioni(v=>({...v,[id]:data.gestione_condivisa===true}));
+    } catch(e) {setErroreCondivisione(e.message || "Operazione non riuscita.");}
+    finally {bloccoCondivisione.current=false;setSalvaCondivisione(false);}
+  }
   const [quadro, setQuadro] = useState(null);
   const [persone, setPersone] = useState([]);
   const [selezionato, setSelezionato] = useState("");
@@ -2097,6 +2124,15 @@ function CatechistiComunioneParroco({ parrocchiaId, annoPastorale }) {
         compaiono sotto «Disponibilità dalla Comunità». La disponibilità non assegna un incarico.
         Scegli una persona, seleziona uno o più gruppi e premi «Salva assegnazioni».
         Puoi scegliere anche altre persone della parrocchia e affidare più catechisti allo stesso gruppo.</p>
+      {!gestioneCondivisa && <>
+        <p><strong>Come condividere la gestione della Prima Comunione</strong></p>
+        <p>Seleziona un catechista di tua fiducia e premi «Condividi la gestione della Prima Comunione».</p>
+        <p>Nella sua area personale, dentro Sacramenti → Prima Comunione, comparirà la card «Gestione Prima Comunione». Da quel momento il catechista potrà collaborare con te in tutte le attività di preparazione, organizzazione e celebrazione delle Prime Comunioni: iscrizioni, rinnovi, quote e pagamenti, catechisti, gruppi, incontri, presenze e celebrazioni. Potrà consultare, inserire e modificare i dati utilizzando le tue stesse funzioni, senza dover chiedere ogni volta il tuo intervento.</p>
+        <p>Puoi scegliere di condividere la gestione della Prima Comunione con un solo catechista, ad esempio il coordinatore del catechismo, oppure con più catechisti di tua fiducia. Sei tu a decidere con chi condividere il lavoro e puoi modificare la tua scelta in qualsiasi momento.</p>
+        <p>Tutti lavorerete sugli stessi dati della parrocchia: le modifiche saranno visibili anche a te e agli altri catechisti autorizzati.</p>
+        <p>Per interrompere la collaborazione, seleziona il catechista e premi «Revoca la condivisione della gestione». La card gestionale non sarà più disponibile per lui; potrà continuare normalmente le sue attività di catechista. Il lavoro già svolto rimarrà nella parrocchia.</p>
+        <p><strong>Ricorda:</strong> questa autorizzazione attribuisce pieni poteri operativi nella gestione della Prima Comunione. Affidala soltanto a persone di fiducia. La scelta di autorizzare o revocare resta riservata alla gestione della parrocchia.</p>
+      </>}
     </details>
     <div className="ars-com-cat-intestazione">
       <strong>Anno pastorale {annoPastorale || "—"}</strong>
@@ -2156,6 +2192,15 @@ function CatechistiComunioneParroco({ parrocchiaId, annoPastorale }) {
       <div className="ars-com-cat-dettaglio">
         {persona ? <form onSubmit={salva}>
           <h4>{nomeCompleto(persona)}</h4>
+          {!gestioneCondivisa && idsCatechisti.has(selezionato) && <div style={{border:"1px solid #d6c6a0",borderRadius:12,padding:14,margin:"12px 0"}}>
+            <p>Autorizza il catechista a collaborare con te in tutte le attività di preparazione, organizzazione e celebrazione delle Prime Comunioni.</p>
+            {condivisioni!==null && <>
+              <p role="status"><strong>{condivisioni[selezionato] ? "Gestione condivisa attiva" : "Gestione condivisa non attiva"}</strong></p>
+              <button type="button" className={condivisioni[selezionato]?"ars-sac-stampa":"ars-sac-conferma"} disabled={salvaCondivisione || occupato} onClick={()=>cambiaCondivisione(selezionato,!condivisioni[selezionato])}>{salvaCondivisione ? "Salvataggio…" : condivisioni[selezionato] ? "Revoca la condivisione della gestione" : "Condividi la gestione della Prima Comunione"}</button>
+            </>}
+            {condivisioni===null && !erroreCondivisione && <p>Caricamento della condivisione…</p>}
+            {erroreCondivisione && <p role="alert" className="ars-com-cat-errore">{erroreCondivisione}</p>}
+          </div>}
           <p>Seleziona i gruppi affidati a questo catechista.</p>
           {!gruppi.length ? <p>Non sono ancora stati creati gruppi per questo anno pastorale. Puoi crearli nella Card 05.</p> :
             [...new Set(gruppi.map(g => g.anno_percorso))].sort((a,b) => a-b).map(anno =>
@@ -2844,8 +2889,8 @@ function ChatGruppoComunione({ gruppo, parrocchiaId, indietro }) {
   </section>;
 }
 
-export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "", parrocchiaId, onGestisciPagamentiComunione }) {
-  const [scelto, setScelto] = useState(null);
+export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "", parrocchiaId, onGestisciPagamentiComunione, gestioneCondivisa = false }) {
+  const [scelto, setScelto] = useState(gestioneCondivisa ? "comunione" : null);
   const [sezione, setSezione] = useState(null);
   const [annoGestioneEconomica, setAnnoGestioneEconomica] = useState(null);
   const [ripresaSituazioneEconomica, setRipresaSituazioneEconomica] = useState(false);
@@ -3007,6 +3052,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
 
   function indietro() {
     if (sezione) { setSezione(null); setMessaggio(""); setRipresaSituazioneEconomica(false); }
+    else if (gestioneCondivisa) tornaDashboard?.();
     else if (sacramento) setScelto(null);
     else tornaDashboard?.();
   }
@@ -3283,7 +3329,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
         </div>
       )}
       <button type="button" className="ars-sac-indietro" onClick={indietro}>
-        ← {sezione ? "Prima Comunione" : sacramento ? "Tutti i Sacramenti" : "Torna alla dashboard"}
+        ← {sezione ? "Prima Comunione" : gestioneCondivisa ? "Torna alla Prima Comunione" : sacramento ? "Tutti i Sacramenti" : "Torna alla dashboard"}
       </button>
       <header className="ars-sac-header">
         <h2>{sacramento ? sacramento.nome : "Sacramenti"}</h2>
@@ -3538,7 +3584,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
         </section>
       ) : sezione === "catechisti" ? (
         <CatechistiComunioneParroco key={[parrocchiaId, impostazioni.anno].join("-")}
-          parrocchiaId={parrocchiaId} annoPastorale={impostazioni.anno} />
+          parrocchiaId={parrocchiaId} annoPastorale={impostazioni.anno} gestioneCondivisa={gestioneCondivisa} />
       ) : sezione === "gruppi" ? (
         <GruppiChatComunione key={[parrocchiaId, impostazioni.anno, impostazioni.durata].join("-")}
           parrocchiaId={parrocchiaId} annoPastorale={impostazioni.anno} durata={impostazioni.durata} />
