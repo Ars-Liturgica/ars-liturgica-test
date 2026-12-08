@@ -66,12 +66,11 @@ function Simbolo({ tipo }) {
 
 
 const MODULO_VUOTO = {
-  annoPercorso: "1", nome: "", cognome: "", dataNascita: "", codiceFiscale: "",
-  luogoNascita: "", indirizzo: "", comune: "", cap: "", parrocchiaBattesimo: "", dataBattesimo: "",
+  annoPercorso: "1", nome: "", cognome: "", dataNascita: "", luogoNascita: "", indirizzo: "", comune: "", cap: "", parrocchiaBattesimo: "", comuneBattesimo: "", dataBattesimo: "",
   battesimoInQuestaParrocchia: null,
-  genitore1Nome: "", genitore1Cognome: "", genitore1CF: "", genitore1Telefono: "", genitore1Email: "",
-  genitore2Nome: "", genitore2Cognome: "", genitore2Telefono: "", genitore2Email: "",
-  tutore: "", delegati: "", telefonoRagazzo: "", privacyVista: false,
+  genitore1Qualifica: "", genitore1Nome: "", genitore1Cognome: "", genitore1Telefono: "", genitore1Email: "",
+  genitore2Qualifica: "", genitore2Nome: "", genitore2Cognome: "", genitore2Telefono: "", genitore2Email: "",
+  delegati: "", telefonoRagazzo: "", privacyVista: false,
   autorizzaAccount: false, autorizzaChat: false,
 };
 
@@ -90,18 +89,19 @@ const CAMPI_OBBLIGATORI_GENITORE = [
   ["nome", "Nome del bambino"], ["cognome", "Cognome del bambino"],
   ["dataNascita", "Data di nascita"], ["luogoNascita", "Luogo di nascita"],
   ["indirizzo", "Indirizzo di residenza"], ["comune", "Comune di residenza"],
+  ["genitore1Qualifica", "Qualifica del richiedente"],
   ["genitore1Nome", "Nome del genitore"], ["genitore1Cognome", "Cognome del genitore"],
 ];
 const DETTAGLI_PRATICA = [
   ["nome", "Nome del bambino"], ["cognome", "Cognome del bambino"],
   ["dataNascita", "Data di nascita"], ["luogoNascita", "Luogo di nascita"],
   ["indirizzo", "Indirizzo"], ["comune", "Comune"], ["cap", "CAP"],
-  ["codiceFiscale", "Codice fiscale (facoltativo)"],
   ["battesimoInQuestaParrocchia", "Battesimo in questa parrocchia"],
-  ["parrocchiaBattesimo", "Parrocchia del Battesimo"], ["dataBattesimo", "Data del Battesimo"],
+  ["parrocchiaBattesimo", "Parrocchia del Battesimo"], ["comuneBattesimo", "Comune del Battesimo"], ["dataBattesimo", "Data del Battesimo"],
+  ["genitore1Qualifica", "Qualifica del richiedente"],
   ["genitore1Nome", "Nome del genitore"], ["genitore1Cognome", "Cognome del genitore"],
-  ["genitore1Telefono", "Telefono"], ["genitore1Email", "Email"],
-  ["genitore2Nome", "Secondo genitore: nome"], ["genitore2Cognome", "Secondo genitore: cognome"],
+  ["genitore1Telefono", "Recapito telefonico"], ["genitore1Email", "Email"],
+  ["genitore2Qualifica", "Secondo genitore: qualifica"], ["genitore2Nome", "Secondo genitore: nome"], ["genitore2Cognome", "Secondo genitore: cognome"],
   ["delegati", "Persone delegate"],
 ];
 function documentoConfermato(pratica, tipo) {
@@ -231,22 +231,22 @@ const CAMPI_MODIFICA_ISCRIZIONE = [
   ["Dati del bambino", [
     ["nome", "Nome del bambino", "text"], ["cognome", "Cognome del bambino", "text"],
     ["dataNascita", "Data di nascita", "date"], ["luogoNascita", "Luogo di nascita", "text"],
-    ["codiceFiscale", "Codice fiscale (facoltativo)", "text"],
     ["indirizzo", "Indirizzo", "text"], ["comune", "Comune", "text"],
     ["cap", "CAP", "text"], ["dataBattesimo", "Data del Battesimo", "date"],
     ["parrocchiaBattesimo", "Parrocchia del Battesimo", "text"],
+    ["comuneBattesimo", "Comune del Battesimo", "text"],
   ]],
   ["Genitori e recapiti", [
+    ["genitore1Qualifica", "Qualifica del richiedente", "qualifica"],
     ["genitore1Nome", "Nome del genitore richiedente", "text"],
     ["genitore1Cognome", "Cognome del genitore richiedente", "text"],
-    ["genitore1CF", "Codice fiscale del genitore", "text"],
-    ["genitore1Telefono", "Telefono del genitore", "tel"],
+    ["genitore1Telefono", "Recapito telefonico del richiedente", "tel"],
     ["genitore1Email", "Email del genitore", "email"],
+    ["genitore2Qualifica", "Secondo genitore: qualifica", "qualifica"],
     ["genitore2Nome", "Secondo genitore: nome", "text"],
     ["genitore2Cognome", "Secondo genitore: cognome", "text"],
-    ["genitore2Telefono", "Secondo genitore: telefono", "tel"],
+    ["genitore2Telefono", "Secondo genitore: recapito telefonico", "tel"],
     ["genitore2Email", "Secondo genitore: email", "email"],
-    ["tutore", "Qualità del tutore (se presente)", "text"],
     ["delegati", "Delegati al ritiro", "text"],
   ]],
 ];
@@ -281,7 +281,8 @@ function ModificaIscrizioneComunione({ parrocchiaId, iscrizioneId, utenteId, ope
   }, [parrocchiaId,iscrizioneId]);
 
   function cambia(campo, valore) {
-    setBozza(precedente => ({ ...precedente, [campo]: valore }));
+    setBozza(precedente => ({ ...precedente, [campo]: valore,
+      ...(campo === "battesimoInQuestaParrocchia" && precedente[campo] !== valore ? {parrocchiaBattesimo: "", comuneBattesimo: ""} : {}) }));
     setMessaggio("");
   }
   async function salva(e) {
@@ -336,9 +337,13 @@ function ModificaIscrizioneComunione({ parrocchiaId, iscrizioneId, utenteId, ope
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12}}>
           {campi.map(([key,etichetta,tipo]) => <label key={key} style={{display:"flex",flexDirection:"column",gap:5}}>
             <span>{etichetta}</span>
-            <input type={tipo} value={String(bozza[key] ?? "")}
+            {tipo === "qualifica" ? <select value={String(bozza[key] ?? "")} required={key === "genitore1Qualifica"}
+              onChange={e => cambia(key,e.target.value)} disabled={occupato}>
+              <option value="">Seleziona</option><option value="padre">Padre</option><option value="madre">Madre</option>{key === "genitore1Qualifica" && <option value="tutore">Tutore</option>}
+            </select> : <input type={tipo} value={String(bozza[key] ?? "")}
+              required={key === "genitore1Telefono"}
               onChange={e => cambia(key,e.target.value)} disabled={occupato}
-              style={{width:"100%",minHeight:38,padding:7,border:"1px solid #b6c7c3",borderRadius:6}} />
+              style={{width:"100%",minHeight:38,padding:7,border:"1px solid #b6c7c3",borderRadius:6}} />}
           </label>)}
         </div>
       </fieldset>)}
@@ -469,7 +474,10 @@ function StatoDomandeComunioneGenitore({ parrocchiaId, utenteId, nuovaIscrizione
       const d = pratica.dati_modulo || {};
       const documentiMancanti = documentiDaInviareComunione(pratica, internoObbligatorio);
       const datiMancanti = CAMPI_OBBLIGATORI_GENITORE.filter(([k]) => !String(d[k] || "").trim()).map(([,nome]) => nome);
-      if (!d.genitore1Telefono && !d.genitore1Email) datiMancanti.push("Telefono o email del genitore");
+      if (!String(d.genitore1Telefono || "").trim()) datiMancanti.push("Recapito telefonico del richiedente");
+      for (const [k, label] of [["parrocchiaBattesimo", "Parrocchia del Battesimo"], ["comuneBattesimo", "Comune del Battesimo"], ["dataBattesimo", "Data del Battesimo"]]) {
+        if (!String(d[k] ?? "").trim()) datiMancanti.push(label);
+      }
       if (!pratica.privacy_presa_visione_il) datiMancanti.push("Presa visione privacy");
       const firmaRegistrata = documentoConfermato(pratica,"domanda_firmata") || Boolean(pratica.firma_id || pratica.firma_registrata_il) || firmateOra.includes(pratica.id);
       const firmaDaConfermare = d.modalitaPresentazione === "segreteria_con_account" && !firmaRegistrata;
@@ -521,8 +529,8 @@ function StatoDomandeComunioneGenitore({ parrocchiaId, utenteId, nuovaIscrizione
           <h5>Domanda inviata alla parrocchia</h5>
           <p>Questa è la copia della domanda presentata alla parrocchia.</p>
           {[
-            ["Dati del bambino", DETTAGLI_PRATICA.slice(0,11)],
-            ["Genitori e recapiti", DETTAGLI_PRATICA.slice(11)],
+            ["Dati del bambino", DETTAGLI_PRATICA.filter(([k]) => !k.startsWith("genitore") && k !== "delegati")],
+            ["Genitori e recapiti", DETTAGLI_PRATICA.filter(([k]) => k.startsWith("genitore") || k === "delegati")],
           ].map(([titolo, campi]) => <section key={titolo}>
             <h6>{titolo}</h6>
             <dl>{campi.filter(([k]) => typeof d[k] === "boolean" || String(d[k] ?? "").trim()).map(([k,nome]) =>
@@ -626,7 +634,8 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
   }, [parrocchiaId,mostraModulo,modalitaRevisione]);
 
   const aggiorna = (chiave, valore) => {
-    setModulo(prev => ({ ...prev, [chiave]: valore }));
+    setModulo(prev => ({ ...prev, [chiave]: valore,
+      ...(chiave === "battesimoInQuestaParrocchia" && prev[chiave] !== valore ? {parrocchiaBattesimo: valore === true && nomeParrocchia !== "La tua Parrocchia" ? (nomeParrocchia || "") : "", comuneBattesimo: ""} : {}) }));
     setMessaggio("");
     // La ricevuta di una domanda inviata non viene invalidata da modifiche al modulo.
     // Una nuova domanda richiede una nuova sessione di compilazione.
@@ -642,6 +651,13 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
       <span>{nome}{obbligatorio ? " *" : ""}</span>
       <input type={tipo} value={modulo[chiave]} required={obbligatorio}
         onChange={e => aggiorna(chiave, e.target.value)} maxLength={tipo === "tel" ? 60 : 254} />
+    </label>
+  );
+  const qualifica = (chiave, obbligatorio = false) => (
+    <label className="ars-sac-campo"><span>Qualifica{obbligatorio ? " *" : ""}</span>
+      <select value={modulo[chiave]} required={obbligatorio} onChange={e => aggiorna(chiave,e.target.value)}>
+        <option value="">Seleziona</option><option value="padre">Padre</option><option value="madre">Madre</option>{chiave === "genitore1Qualifica" && <option value="tutore">Tutore</option>}
+      </select>
     </label>
   );
   const spunta = (chiave, testo) => (
@@ -701,8 +717,8 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
     for (const chiave of ["nome", "cognome", "dataNascita", "luogoNascita", "indirizzo", "comune", "genitore1Nome", "genitore1Cognome"]) {
       if (!String(modulo[chiave] || "").trim()) return "Compila i dati obbligatori del bambino e del genitore.";
     }
-    if (!modulo.genitore1Telefono.trim() && !modulo.genitore1Email.trim())
-      return "Indica almeno un recapito del genitore: telefono oppure email.";
+    if (!["padre", "madre", "tutore"].includes(modulo.genitore1Qualifica)) return "Indica la qualifica del richiedente.";
+    if (!modulo.genitore1Telefono.trim()) return "Indica il recapito telefonico del genitore o tutore.";
     if (typeof modulo.battesimoInQuestaParrocchia !== "boolean")
       return "Indica se il bambino è stato battezzato in questa parrocchia.";
     if (modulo.battesimoInQuestaParrocchia === false && !modulo.parrocchiaBattesimo.trim())
@@ -800,15 +816,15 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
     ["Anno del percorso", modulo.annoPercorso + "°"],
     ["Nome del bambino", modulo.nome], ["Cognome", modulo.cognome],
     ["Data di nascita", formattaData(modulo.dataNascita)], ["Luogo di nascita", modulo.luogoNascita],
-    ["Codice fiscale", modulo.codiceFiscale], ["Residenza", modulo.indirizzo], ["Comune", modulo.comune],
+    ["Residenza", modulo.indirizzo], ["Comune", modulo.comune],
     ["CAP", modulo.cap], ["Battesimo in questa parrocchia", modulo.battesimoInQuestaParrocchia === null ? "Da indicare" : modulo.battesimoInQuestaParrocchia ? "Sì" : "No"],
-    ["Parrocchia del battesimo", modulo.parrocchiaBattesimo],
+    ["Parrocchia del Battesimo", modulo.parrocchiaBattesimo], ["Comune del Battesimo", modulo.comuneBattesimo],
     ["Data del battesimo", formattaData(modulo.dataBattesimo)],
-    ["Nome del genitore", modulo.genitore1Nome], ["Cognome del genitore", modulo.genitore1Cognome],
-    ["Telefono del genitore", modulo.genitore1Telefono], ["Email del genitore", modulo.genitore1Email],
-    ["Secondo genitore", [modulo.genitore2Nome, modulo.genitore2Cognome].filter(Boolean).join(" ")],
-    ["Telefono secondo genitore", modulo.genitore2Telefono], ["Email secondo genitore", modulo.genitore2Email],
-    ["Tutore/qualità", modulo.tutore], ["Persone delegate", modulo.delegati],
+    ["Qualifica del richiedente", modulo.genitore1Qualifica], ["Nome del genitore", modulo.genitore1Nome], ["Cognome del genitore", modulo.genitore1Cognome],
+    ["Recapito telefonico del richiedente", modulo.genitore1Telefono], ["Email del genitore", modulo.genitore1Email],
+    ["Qualifica del secondo genitore", modulo.genitore2Qualifica], ["Secondo genitore", [modulo.genitore2Nome, modulo.genitore2Cognome].filter(Boolean).join(" ")],
+    ["Recapito telefonico del secondo genitore", modulo.genitore2Telefono], ["Email secondo genitore", modulo.genitore2Email],
+    ["Persone delegate", modulo.delegati],
   ];
 
   return <div className="ars-sac-iscrizioni">
@@ -836,6 +852,7 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
       parrocchiaId={parrocchiaId} utenteId={utenteId} nuovaIscrizioneId={ricevuta?.iscrizione_id} />}
 
     {config && mostraModulo && <form className="ars-sac-modulo" onSubmit={inviaDomanda}>
+      <p>I campi contrassegnati con * sono obbligatori per inviare la domanda.</p>
       <fieldset><legend>Anno di catechismo</legend>
         <label className="ars-sac-campo"><span>Anno del percorso</span>
           <select value={modulo.annoPercorso} onChange={e => aggiorna("annoPercorso", e.target.value)}>
@@ -849,9 +866,7 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
       <fieldset><legend>Dati del bambino</legend><div className="ars-sac-form-grid">
         {campo("nome", "Nome", "text", true)}{campo("cognome", "Cognome", "text", true)}
         {campo("dataNascita", "Data di nascita", "date", true)}{campo("luogoNascita", "Luogo di nascita", "text", true)}
-        {campo("codiceFiscale", "Codice fiscale (se richiesto)")}
         {campo("indirizzo", "Indirizzo di residenza", "text", true)}{campo("comune", "Comune", "text", true)}{campo("cap", "CAP")}
-        {campo("dataBattesimo", "Data del Battesimo (se conosciuta)", "date")}
       </div>
       <div className="ars-com-battesimo-domanda">
         <label className="ars-sac-campo"><span>Il bambino è stato battezzato in questa parrocchia? *</span>
@@ -862,8 +877,13 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
             <option value="false">No, in un'altra parrocchia</option>
           </select>
         </label>
+        {typeof modulo.battesimoInQuestaParrocchia === "boolean" && <div className="ars-sac-form-grid">
+          {campo("parrocchiaBattesimo", "Parrocchia del Battesimo", "text", modulo.battesimoInQuestaParrocchia === false)}
+          {campo("comuneBattesimo", "Comune del Battesimo")}
+          {campo("dataBattesimo", "Data del Battesimo", "date")}
+          <p>Comune e data del Battesimo sono necessari per completare la pratica. Se non li conosci, puoi inserirli dopo aver inviato la domanda.</p>
+        </div>}
         {modulo.battesimoInQuestaParrocchia === false && <>
-          {campo("parrocchiaBattesimo", "Nome della parrocchia del Battesimo", "text", true)}
           <p>In questo caso il certificato di Battesimo è obbligatorio. Puoi fotografarlo qui oppure inviarlo dopo la domanda.</p>
         </>}
         {modulo.battesimoInQuestaParrocchia === true && <p>{config?.certificato_battesimo_interno_obbligatorio
@@ -872,14 +892,13 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
       </div></fieldset>
 
       <fieldset><legend>Genitore o tutore richiedente</legend><div className="ars-sac-form-grid">
+        {qualifica("genitore1Qualifica", true)}
         {campo("genitore1Nome", "Nome", "text", true)}{campo("genitore1Cognome", "Cognome", "text", true)}
-        {campo("genitore1CF", "Codice fiscale")}{campo("genitore1Telefono", "Telefono", "tel")}
-        {campo("genitore1Email", "Email", "email")}{campo("tutore", "Qualità del tutore, se pertinente")}
-        <p>Indica almeno un recapito: telefono oppure email.</p>
+        {campo("genitore1Telefono", "Recapito telefonico", "tel", true)}{campo("genitore1Email", "E-mail", "email")}
       </div></fieldset>
-      <fieldset><legend>Secondo genitore (se presente)</legend><div className="ars-sac-form-grid">
-        {campo("genitore2Nome", "Nome")}{campo("genitore2Cognome", "Cognome")}
-        {campo("genitore2Telefono", "Telefono", "tel")}{campo("genitore2Email", "Email", "email")}
+      <fieldset><legend>Secondo genitore</legend><div className="ars-sac-form-grid">
+        {qualifica("genitore2Qualifica")}{campo("genitore2Nome", "Nome")}{campo("genitore2Cognome", "Cognome")}
+        {campo("genitore2Telefono", "Recapito telefonico", "tel")}{campo("genitore2Email", "E-mail", "email")}
       </div></fieldset>
       <fieldset><legend>Deleghe (se previste)</legend>
         <label className="ars-sac-campo">Persone delegate al ritiro
