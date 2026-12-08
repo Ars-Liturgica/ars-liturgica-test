@@ -20,6 +20,8 @@ const sacramenti = [
   { id: "matrimonio", nome: "Matrimonio", descrizione: "Pratiche e celebrazioni" },
 ];
 
+const GestionePrimaComunioneCondivisa = React.lazy(() => import("./SacramentiParroco"));
+
 const sottocardComunione = [
   { id: "iscrizioni", nome: "Iscrizioni e rinnovi", descrizione: "Domande, rinnovi e documenti", simbolo: "✎" },
   { id: "gruppo", nome: "Il mio gruppo e chat", descrizione: "Dialogo con catechisti e parroco", simbolo: "☏" },
@@ -28,6 +30,7 @@ const sottocardComunione = [
   { id: "comunicazioni", nome: "Attività del catechismo", descrizione: "Sondaggi e Fabbrica delle idee", simbolo: "🌈" },
   { id: "pagamenti", nome: "Quote e pagamenti", descrizione: "Situazione e ricevute", simbolo: "€" },
   { id: "celebrazioni", nome: "Celebrazioni", descrizione: "Preparazione e Prima Comunione", simbolo: "✝" },
+  { id: "gestione", nome: "Gestione Prima Comunione", descrizione: "Collabora con il parroco nella preparazione e organizzazione delle Prime Comunioni", simbolo: "⚙" },
 ];
 
 function Simbolo({ tipo }) {
@@ -2279,7 +2282,25 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
     return () => { attivo = false; };
   }, [scelto, parrocchiaAttuale, utenteAttuale, verificaPresenze]);
   const puoRegistrare = abilitazionePresenze?.parrocchia===parrocchiaAttuale && abilitazionePresenze?.utente===utenteAttuale && abilitazionePresenze?.abilitato===true;
-  const cardVisibili = sottocardComunione.filter(s=>s.id!=="presenze" || puoRegistrare);
+  const [gestioneAbilitata, setGestioneAbilitata] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    setGestioneAbilitata(null);
+    if(scelto!=="comunione" || !parrocchiaAttuale || !utenteAttuale) return;
+    async function verifica() {
+      try {
+        const {data:identita,error:erroreIdentita}=await supabase.rpc("ars_utente_corrente_id");
+        if(erroreIdentita || identita!==utenteAttuale) {if(vivo)setGestioneAbilitata(null);return;}
+        const {data,error}=await supabase.rpc("ars_puo_gestire_prima_comunione",{p_parrocchia_id:parrocchiaAttuale});
+        if(vivo) setGestioneAbilitata(!error && data===true ? {parrocchia:parrocchiaAttuale,utente:utenteAttuale} : null);
+      } catch(e) {if(vivo)setGestioneAbilitata(null);}
+    }
+    verifica();
+    window.addEventListener("focus",verifica);
+    return ()=>{vivo=false;window.removeEventListener("focus",verifica);};
+  },[scelto,parrocchiaAttuale,utenteAttuale,sottocardScelta]);
+  const puoGestire = gestioneAbilitata?.parrocchia===parrocchiaAttuale && gestioneAbilitata?.utente===utenteAttuale;
+  const cardVisibili = sottocardComunione.filter(s=>(s.id!=="presenze" || puoRegistrare) && (s.id!=="gestione" || puoGestire));
   const sottocard = cardVisibili.find(s => s.id === sottocardScelta);
   const tornaIndietro = () => {
     if (sottocardScelta) { setSottocardScelta(null); return; }
@@ -2287,6 +2308,11 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
     tornaDashboard?.();
   };
 
+  if(scelto==="comunione" && sottocardScelta==="gestione" && puoGestire) {
+    return <React.Suspense fallback={<p role="status">Apertura gestione Prima Comunione…</p>}>
+      <GestionePrimaComunioneCondivisa gestioneCondivisa parrocchiaId={parrocchiaAttuale} nomeParrocchia={nomeAttuale} tornaDashboard={()=>setSottocardScelta(null)} />
+    </React.Suspense>;
+  }
   return (
     <main className="ars-sacramenti-fedele" style={{ boxSizing: "border-box", width: "100%", minHeight: "100vh", backgroundColor: "#f7f3ed", color: "#243c40", isolation: "isolate" }}>
       <style>{STILE}</style>
