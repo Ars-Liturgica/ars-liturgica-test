@@ -132,19 +132,17 @@ const impostazioniIniziali = {
 const SEZIONI_DOMANDA = [
   ["Dati del bambino", [
     ["Nome", "nome"], ["Cognome", "cognome"], ["Data di nascita", "dataNascita"],
-    ["Luogo di nascita", "luogoNascita"], ["Codice fiscale", "codiceFiscale"],
-    ["Indirizzo di residenza", "indirizzo"], ["Comune", "comune"], ["CAP", "cap"],
+    ["Luogo di nascita", "luogoNascita"], ["Indirizzo di residenza", "indirizzo"], ["Comune", "comune"], ["CAP", "cap"],
     ["Battesimo in questa parrocchia", "battesimoInQuestaParrocchia"],
-    ["Parrocchia del Battesimo", "parrocchiaBattesimo"], ["Data del Battesimo", "dataBattesimo"],
+    ["Parrocchia del Battesimo", "parrocchiaBattesimo"], ["Comune del Battesimo", "comuneBattesimo"], ["Data del Battesimo", "dataBattesimo"],
   ]],
   ["Genitore o tutore richiedente", [
-    ["Nome", "genitore1Nome"], ["Cognome", "genitore1Cognome"],
-    ["Codice fiscale", "genitore1CF"], ["Telefono", "genitore1Telefono"],
-    ["Email", "genitore1Email"], ["Rapporto con il bambino", "tutore"],
-  ]],
+    ["Qualifica", "genitore1Qualifica"], ["Nome", "genitore1Nome"], ["Cognome", "genitore1Cognome"],
+    ["Recapito telefonico", "genitore1Telefono"],
+    ["Email", "genitore1Email"], ]],
   ["Secondo genitore", [
-    ["Nome", "genitore2Nome"], ["Cognome", "genitore2Cognome"],
-    ["Telefono", "genitore2Telefono"], ["Email", "genitore2Email"],
+    ["Qualifica", "genitore2Qualifica"], ["Nome", "genitore2Nome"], ["Cognome", "genitore2Cognome"],
+    ["Recapito telefonico", "genitore2Telefono"], ["Email", "genitore2Email"],
   ]],
   ["Deleghe", [["Persone delegate al ritiro", "delegati"]]],
 ];
@@ -168,26 +166,27 @@ function documentoRicevuto(riga, tipo) {
   return (riga?.documenti || []).some(d => d.tipo === tipo && (d.stato === "ricevuto" || d.stato === "non_necessario"));
 }
 
-// Determinazione unica delle incomplete: non considera mai obbligatorio il CF del bambino.
+// Determinazione unica delle pratiche incomplete.
 const DATI_OBBLIGATORI_COMUNIONE = [
   ["nome", "Nome del bambino"], ["cognome", "Cognome del bambino"],
   ["dataNascita", "Data di nascita"], ["luogoNascita", "Luogo di nascita"],
   ["indirizzo", "Indirizzo di residenza"], ["comune", "Comune di residenza"],
+  ["genitore1Qualifica", "Qualifica del richiedente"],
   ["genitore1Nome", "Nome del genitore"], ["genitore1Cognome", "Cognome del genitore"],
 ];
 const CAMPI_INTEGRAZIONE = [
   ["luogoNascita", "Luogo di nascita", "text"],
   ["indirizzo", "Indirizzo di residenza", "text"], ["comune", "Comune", "text"],
-  ["cap", "CAP", "text"], ["codiceFiscale", "Codice fiscale (facoltativo)", "text"],
-  ["parrocchiaBattesimo", "Parrocchia del Battesimo", "text"],
+  ["cap", "CAP", "text"], ["parrocchiaBattesimo", "Parrocchia del Battesimo", "text"],
+    ["comuneBattesimo", "Comune del Battesimo", "text"],
   ["dataBattesimo", "Data del Battesimo", "date"],
-  ["genitore1Telefono", "Telefono del genitore", "tel"],
+  ["genitore1Telefono", "Recapito telefonico del richiedente", "tel"],
   ["genitore1Email", "Email del genitore", "email"],
   ["genitore2Nome", "Secondo genitore - nome", "text"],
   ["genitore2Cognome", "Secondo genitore - cognome", "text"],
   ["genitore2Telefono", "Secondo genitore - telefono", "tel"],
   ["genitore2Email", "Secondo genitore - email", "email"],
-  ["tutore", "Qualità del tutore", "text"], ["delegati", "Persone delegate", "text"],
+  ["delegati", "Persone delegate", "text"],
 ];
 function necessitaCertificatoComunione(riga, internoObbligatorio) {
   const scelta = riga?.dati_modulo?.battesimoInQuestaParrocchia;
@@ -201,8 +200,10 @@ function mancanzeDomanda(riga, internoObbligatorio = false) {
   const dati = DATI_OBBLIGATORI_COMUNIONE
     .filter(([chiave]) => !String(d[chiave] ?? "").trim())
     .map(([, etichetta]) => etichetta);
-  if (!String(d.genitore1Telefono || "").trim() && !String(d.genitore1Email || "").trim())
-    dati.push("Telefono o email del genitore");
+  if (!String(d.genitore1Telefono || "").trim()) dati.push("Recapito telefonico del richiedente");
+  for (const [k, label] of [["parrocchiaBattesimo", "Parrocchia del Battesimo"], ["comuneBattesimo", "Comune del Battesimo"], ["dataBattesimo", "Data del Battesimo"]]) {
+    if (!String(d[k] ?? "").trim()) dati.push(label);
+  }
   if (!riga.privacy_presa_visione_il) dati.push("Presa visione dell'informativa privacy");
   if (d.modalitaPresentazione === "segreteria_con_account" && !documentoRicevuto(riga,"domanda_firmata"))
     dati.push("Conferma semplice del genitore nell'app");
@@ -299,12 +300,9 @@ function DomandaComunioneDettaglio({ riga, nomeParrocchia, perStampa = false, at
 // Prima iscrizione presentata in segreteria per un genitore senza account.
 // La funzione Supabase applica i permessi assegnati dal parroco.
 const DATI_SEGRETERIA_INIZIALI = {
-  nome: "", cognome: "", dataNascita: "", luogoNascita: "", codiceFiscale: "",
-  indirizzo: "", comune: "", cap: "", parrocchiaBattesimo: "", dataBattesimo: "",
+  nome: "", cognome: "", dataNascita: "", luogoNascita: "", indirizzo: "", comune: "", cap: "", parrocchiaBattesimo: "", comuneBattesimo: "", dataBattesimo: "",
   battesimoInQuestaParrocchia: null,
-  genitore1Nome: "", genitore1Cognome: "", genitore1CF: "",
-  genitore1Telefono: "", genitore1Email: "", tutore: "",
-  genitore2Nome: "", genitore2Cognome: "", genitore2Telefono: "", genitore2Email: "",
+  genitore1Qualifica: "", genitore1Nome: "", genitore1Cognome: "", genitore1Telefono: "", genitore1Email: "", genitore2Qualifica: "", genitore2Nome: "", genitore2Cognome: "", genitore2Telefono: "", genitore2Email: "",
   delegati: "",
 };
 
@@ -314,30 +312,27 @@ const CAMPI_SEGRETERIA = [
     ["cognome", "Cognome", "text", true],
     ["dataNascita", "Data di nascita", "date", true],
     ["luogoNascita", "Luogo di nascita", "text", true],
-    ["codiceFiscale", "Codice fiscale (facoltativo)", "text", false],
     ["indirizzo", "Indirizzo di residenza", "text", true],
     ["comune", "Comune di residenza", "text", true],
     ["cap", "CAP", "text", false],
-    ["parrocchiaBattesimo", "Parrocchia del Battesimo", "text", false],
-    ["dataBattesimo", "Data del Battesimo", "date", false],
   ]],
   ["Genitore o tutore richiedente", [
+    ["genitore1Qualifica", "Qualifica", "qualifica", true],
     ["genitore1Nome", "Nome", "text", true],
     ["genitore1Cognome", "Cognome", "text", true],
-    ["genitore1CF", "Codice fiscale (facoltativo)", "text", false],
-    ["genitore1Telefono", "Telefono", "tel", false],
+    ["genitore1Telefono", "Recapito telefonico", "tel", true],
     ["genitore1Email", "Email", "email", false],
-    ["tutore", "Qualità del richiedente, se tutore", "text", false],
-  ]],
-  ["Secondo genitore (se presente)", [
+    ]],
+  ["Secondo genitore", [
+    ["genitore2Qualifica", "Qualifica", "qualifica", false],
     ["genitore2Nome", "Nome", "text", false],
     ["genitore2Cognome", "Cognome", "text", false],
-    ["genitore2Telefono", "Telefono", "tel", false],
+    ["genitore2Telefono", "Recapito telefonico", "tel", false],
     ["genitore2Email", "Email", "email", false],
   ]],
 ];
 
-function NuovaIscrizioneComunioneSegreteria({ parrocchiaId, onSalvata, onAnnulla }) {
+function NuovaIscrizioneComunioneSegreteria({ parrocchiaId, nomeParrocchia, onSalvata, onAnnulla }) {
   const [valori, setValori] = useState({ ...DATI_SEGRETERIA_INIZIALI });
   const [privacyConfermata, setPrivacyConfermata] = useState(false);
   const [firmaRaccolta, setFirmaRaccolta] = useState(false);
@@ -349,7 +344,8 @@ function NuovaIscrizioneComunioneSegreteria({ parrocchiaId, onSalvata, onAnnulla
   const [salvataggio, setSalvataggio] = useState(false);
   const [errore, setErrore] = useState("");
   const cambia = (chiave, valore) => {
-    setValori(precedenti => ({ ...precedenti, [chiave]: valore }));
+    setValori(precedenti => ({ ...precedenti, [chiave]: valore,
+      ...(chiave === "battesimoInQuestaParrocchia" && precedenti[chiave] !== valore ? {parrocchiaBattesimo: valore === true ? (nomeParrocchia || "") : "", comuneBattesimo: ""} : {}) }));
     if (["genitore1Nome", "genitore1Cognome"].includes(chiave)) {
       setGenitoreSelezionato(""); setCandidati([]); setMessaggioRicerca("");
     }
@@ -373,8 +369,8 @@ function NuovaIscrizioneComunioneSegreteria({ parrocchiaId, onSalvata, onAnnulla
   async function invia(evento) {
     evento.preventDefault();
     if (salvataggio) return;
-    if (!valori.genitore1Telefono.trim() && !valori.genitore1Email.trim()) {
-      setErrore("Inserisci almeno un recapito del genitore o tutore: telefono oppure email.");
+    if (!valori.genitore1Telefono.trim()) {
+      setErrore("Inserisci il recapito telefonico del genitore o tutore.");
       return;
     }
     if (modalita === "con" && !genitoreSelezionato) {
@@ -481,22 +477,24 @@ function NuovaIscrizioneComunioneSegreteria({ parrocchiaId, onSalvata, onAnnulla
         </label>)}
       </div>}
       <p>La registrazione è possibile nel periodo di apertura delle iscrizioni al primo anno configurato dalla parrocchia.</p>
-      <p>I campi contrassegnati con * sono obbligatori. Il codice fiscale del bambino è facoltativo.</p>
+      <p>I campi contrassegnati con * sono obbligatori per inviare la domanda.</p>
     </div>
     {CAMPI_SEGRETERIA.map(([titolo, campi]) => <fieldset key={titolo}>
       <legend>{titolo}</legend>
       <div className="ars-com-segreteria-campi">
         {campi.map(([chiave, etichetta, tipo, obbligatorio]) => <label key={chiave}>
           <span>{etichetta}{obbligatorio ? " *" : ""}</span>
-          <input type={tipo} value={valori[chiave]}
+          {tipo === "qualifica" ? <select value={valori[chiave]} required={obbligatorio} disabled={salvataggio} onChange={e => cambia(chiave,e.target.value)}>
+            <option value="">Seleziona</option><option value="padre">Padre</option><option value="madre">Madre</option>{chiave === "genitore1Qualifica" && <option value="tutore">Tutore</option>}
+          </select> : <input type={tipo} value={valori[chiave]}
             onChange={e => cambia(chiave, e.target.value)}
             required={obbligatorio} disabled={salvataggio}
             maxLength={tipo === "date" ? undefined : 240}
-            autoComplete="off" />
+            autoComplete="off" />}
         </label>)}
       </div>
       {titolo === "Genitore o tutore richiedente" &&
-        <p className="ars-com-segreteria-nota">Indica almeno un recapito: telefono oppure email.</p>}
+        <p className="ars-com-segreteria-nota">Indica il recapito telefonico del richiedente.</p>}
     </fieldset>)}
     <fieldset>
       <legend>Battesimo e certificato</legend>
@@ -509,7 +507,12 @@ function NuovaIscrizioneComunioneSegreteria({ parrocchiaId, onSalvata, onAnnulla
           <option value="false">No, in un'altra parrocchia</option>
         </select>
       </label>
-      <p>Se è stato battezzato altrove, il certificato può essere caricato dal genitore o consegnato qui. La pratica si completa automaticamente quando arriva.</p>
+      {typeof valori.battesimoInQuestaParrocchia === "boolean" && <div className="ars-com-segreteria-campi">
+        <label><span>Parrocchia del Battesimo{valori.battesimoInQuestaParrocchia === false ? " *" : ""}</span><input value={valori.parrocchiaBattesimo} required={valori.battesimoInQuestaParrocchia === false} disabled={salvataggio} onChange={e => cambia("parrocchiaBattesimo",e.target.value)} /></label>
+        <label><span>Comune del Battesimo</span><input value={valori.comuneBattesimo} disabled={salvataggio} onChange={e => cambia("comuneBattesimo",e.target.value)} /></label>
+        <label><span>Data del Battesimo</span><input type="date" value={valori.dataBattesimo} disabled={salvataggio} onChange={e => cambia("dataBattesimo",e.target.value)} /></label>
+      </div>}
+      <p>Comune e data del Battesimo sono necessari per completare la pratica. Se non sono conosciuti, potranno essere inseriti successivamente. Se il Battesimo è avvenuto altrove, occorre anche il certificato.</p>
     </fieldset>
     <fieldset>
       <legend>Deleghe</legend>
@@ -550,22 +553,22 @@ const CAMPI_MODIFICA_ISCRIZIONE = [
   ["Dati del bambino", [
     ["nome", "Nome del bambino", "text"], ["cognome", "Cognome del bambino", "text"],
     ["dataNascita", "Data di nascita", "date"], ["luogoNascita", "Luogo di nascita", "text"],
-    ["codiceFiscale", "Codice fiscale (facoltativo)", "text"],
     ["indirizzo", "Indirizzo", "text"], ["comune", "Comune", "text"],
     ["cap", "CAP", "text"], ["dataBattesimo", "Data del Battesimo", "date"],
     ["parrocchiaBattesimo", "Parrocchia del Battesimo", "text"],
+    ["comuneBattesimo", "Comune del Battesimo", "text"],
   ]],
   ["Genitori e recapiti", [
+    ["genitore1Qualifica", "Qualifica del richiedente", "qualifica"],
     ["genitore1Nome", "Nome del genitore richiedente", "text"],
     ["genitore1Cognome", "Cognome del genitore richiedente", "text"],
-    ["genitore1CF", "Codice fiscale del genitore", "text"],
-    ["genitore1Telefono", "Telefono del genitore", "tel"],
+    ["genitore1Telefono", "Recapito telefonico del richiedente", "tel"],
     ["genitore1Email", "Email del genitore", "email"],
+    ["genitore2Qualifica", "Secondo genitore: qualifica", "qualifica"],
     ["genitore2Nome", "Secondo genitore: nome", "text"],
     ["genitore2Cognome", "Secondo genitore: cognome", "text"],
-    ["genitore2Telefono", "Secondo genitore: telefono", "tel"],
+    ["genitore2Telefono", "Secondo genitore: recapito telefonico", "tel"],
     ["genitore2Email", "Secondo genitore: email", "email"],
-    ["tutore", "Qualità del tutore (se presente)", "text"],
     ["delegati", "Delegati al ritiro", "text"],
   ]],
 ];
@@ -600,7 +603,8 @@ function ModificaIscrizioneComunione({ parrocchiaId, iscrizioneId, operatoreParr
   }, [parrocchiaId,iscrizioneId]);
 
   function cambia(campo, valore) {
-    setBozza(precedente => ({ ...precedente, [campo]: valore }));
+    setBozza(precedente => ({ ...precedente, [campo]: valore,
+      ...(campo === "battesimoInQuestaParrocchia" && precedente[campo] !== valore ? {parrocchiaBattesimo: "", comuneBattesimo: ""} : {}) }));
     setMessaggio("");
   }
   async function salva(e) {
@@ -655,9 +659,13 @@ function ModificaIscrizioneComunione({ parrocchiaId, iscrizioneId, operatoreParr
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12}}>
           {campi.map(([key,etichetta,tipo]) => <label key={key} style={{display:"flex",flexDirection:"column",gap:5}}>
             <span>{etichetta}</span>
-            <input type={tipo} value={String(bozza[key] ?? "")}
+            {tipo === "qualifica" ? <select value={String(bozza[key] ?? "")} required={key === "genitore1Qualifica"}
+              onChange={e => cambia(key,e.target.value)} disabled={occupato}>
+              <option value="">Seleziona</option><option value="padre">Padre</option><option value="madre">Madre</option>{key === "genitore1Qualifica" && <option value="tutore">Tutore</option>}
+            </select> : <input type={tipo} value={String(bozza[key] ?? "")}
+              required={key === "genitore1Telefono"}
               onChange={e => cambia(key,e.target.value)} disabled={occupato}
-              style={{width:"100%",minHeight:38,padding:7,border:"1px solid #b6c7c3",borderRadius:6}} />
+              style={{width:"100%",minHeight:38,padding:7,border:"1px solid #b6c7c3",borderRadius:6}} />}
           </label>)}
         </div>
       </fieldset>)}
@@ -1074,11 +1082,11 @@ function IscrizioniComunioneParroco({ parrocchiaId, nomeParrocchia, annoAttivo }
     </section>}
     {sezioneCard === "segreteria" ?
       <NuovaIscrizioneComunioneSegreteria key={parrocchiaId}
-        parrocchiaId={parrocchiaId} onSalvata={iscrizioneRegistrata}
+        parrocchiaId={parrocchiaId} nomeParrocchia={nomeParrocchia} onSalvata={iscrizioneRegistrata}
         onAnnulla={() => cambiaSezione("incomplete")} /> : <>
       <h4 className="ars-com-titolo-lista">{sezioneCard === "incomplete" ? "Domande incomplete" : "Archivio delle domande complete"}</h4>
       {sezioneCard === "incomplete" &&
-        <p>Le mancanze sono indicate in rosso. Il codice fiscale del bambino è facoltativo e non blocca la domanda.</p>}
+        <p>Le informazioni e i documenti mancanti sono indicati in rosso.</p>}
       <div className="ars-com-filtri-iscrizioni">
         <label>Anno catechistico
           <select value={annoFiltro} onChange={e => { setAnnoFiltro(e.target.value); setPagina(1); setApertaId(null); }}>
