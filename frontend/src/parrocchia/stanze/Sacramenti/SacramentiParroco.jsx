@@ -205,7 +205,7 @@ function mancanzeDomanda(riga, internoObbligatorio = false) {
     if (!String(d[k] ?? "").trim()) dati.push(label);
   }
   if (!riga.privacy_presa_visione_il) dati.push("Presa visione dell'informativa privacy");
-  if (d.modalitaPresentazione === "segreteria_con_account" && !documentoRicevuto(riga,"domanda_firmata"))
+  if (["segreteria_con_account","rinnovo_segreteria_con_account"].includes(d.modalitaPresentazione) && !documentoRicevuto(riga,"domanda_firmata"))
     dati.push("Conferma semplice del genitore nell'app");
   const certGiaRicevuto = documentoRicevuto(riga, "certificato_battesimo");
   if (typeof d.battesimoInQuestaParrocchia !== "boolean" && !certGiaRicevuto)
@@ -817,6 +817,89 @@ function GenitoriChatCatechismo({ parrocchiaId, riga }) {
   </section>;
 }
 
+function RinnoviComunioneSegreteria({ parrocchiaId, revisione, onSalvata, onAnnulla }) {
+  const [elenco, setElenco] = useState(null);
+  const [ricerca, setRicerca] = useState("");
+  const [preparata, setPreparata] = useState(null);
+  const [patch, setPatch] = useState({});
+  const [privacy, setPrivacy] = useState(false);
+  const [firma, setFirma] = useState(false);
+  const [modalita, setModalita] = useState(null);
+  const [occupato, setOccupato] = useState(false);
+  const [errore, setErrore] = useState("");
+  const [esito, setEsito] = useState(null);
+  const blocco = useRef(false);
+  useEffect(() => {
+    let vivo = true;
+    setElenco(null); setErrore("");
+    Promise.all([
+      supabase.rpc("ars_comunione_rinnovi_elenco", {p_parrocchia_id:parrocchiaId}),
+      supabase.rpc("ars_firme_leggi_modalita", {p_parrocchia_id:parrocchiaId,p_ambito:"prima_comunione"})
+    ]).then(([a,b]) => {
+      if (!vivo) return;
+      if (a.error || !a.data?.ok) setErrore(a.error?.message || "Elenco non disponibile.");
+      else setElenco(a.data);
+      if (!b.error && ["app","cartacea","entrambe"].includes(b.data?.modalita)) setModalita(b.data.modalita);
+      else setErrore("Modalità di firma non disponibile. Aggiorna l’elenco.");
+    }).catch(e => {if(vivo) setErrore(e.message);});
+    return () => {vivo=false;};
+  }, [parrocchiaId,revisione]);
+  async function apri(r) {
+    if(blocco.current) return;
+    blocco.current=true; setOccupato(true); setErrore(""); setPreparata(null); setPatch({}); setPrivacy(false); setFirma(false); setEsito(null);
+    try {
+      const {data,error}=await supabase.rpc("ars_comunione_rinnovo_prepara", {p_parrocchia_id:parrocchiaId,p_iscrizione_precedente_id:r.iscrizione_precedente_id});
+      if(error || !data?.ok) throw error || new Error("Rinnovo non disponibile.");
+      setPreparata(data);
+    } catch(e) {setErrore(e.message);} finally {blocco.current=false;setOccupato(false);}
+  }
+  const cartacea = preparata && (!preparata.genitore_utente_id || modalita === "cartacea");
+  async function registra(e) {
+    e.preventDefault();
+    if(blocco.current || !preparata || !privacy || !modalita || (cartacea && !firma) || esito) return;
+    blocco.current=true;setOccupato(true);setErrore("");
+    try {
+      const {data,error}=await supabase.rpc("ars_comunione_rinnovo_registra", {p_parrocchia_id:parrocchiaId,p_iscrizione_precedente_id:preparata.iscrizione_precedente_id,p_dati_patch:patch,p_privacy_presa_visione:true});
+      if(error || !data?.ok || !data.iscrizione_id) throw error || new Error("Registrazione non confermata: verifica l’elenco prima di riprovare.");
+      setEsito(data);
+      if(cartacea) {
+        const {error:err}=await supabase.rpc("ars_comunione_segna_documento_parroco", {p_parrocchia_id:parrocchiaId,p_iscrizione_id:data.iscrizione_id,p_tipo:"domanda_firmata",p_stato:"ricevuto"});
+        if(err) {setErrore("Rinnovo registrato, ma attestazione della firma non salvata. Non ripetere il rinnovo; verifica la pratica.");return;}
+      }
+      onSalvata(data);
+    } catch(e) {setErrore(e.message || "Operazione non riuscita.");} finally {blocco.current=false;setOccupato(false);}
+  }
+  const campi=[["indirizzo","Indirizzo","text"],["comune","Comune","text"],["cap","CAP","text"],["genitore1Telefono","Telefono del genitore","tel"],["genitore1Email","Email del genitore","email"],["genitore2Telefono","Telefono secondo genitore","tel"],["genitore2Email","Email secondo genitore","email"]];
+  const d=preparata?.dati_modulo || {};
+  return <section className="ars-com-segreteria">
+    <h4>Rinnovi in segreteria</h4>
+    <p>Seleziona il ragazzo e verifica i dati insieme al genitore. Nessun rinnovo viene effettuato automaticamente.</p>
+    {errore && <p role="alert" className="ars-com-errore-iscrizioni">{errore}</p>}
+    {esito && <p role="status">Rinnovo registrato. <button type="button" className="ars-sac-stampa" onClick={()=>onSalvata(esito)}>Vai alle iscrizioni</button></p>}
+    {!elenco && !errore && <p>Caricamento…</p>}
+    {elenco && !preparata && <>
+      <p>Anno pastorale {elenco.anno_pastorale} · Provenienza {elenco.anno_precedente}</p>
+      <label className="ars-sac-campo">Cerca ragazzo<input type="search" value={ricerca} onChange={e=>setRicerca(e.target.value)} /></label>
+      {!elenco.ragazzi?.length && <p>Nessun ragazzo da proporre per questo anno pastorale.</p>}
+      {(elenco.ragazzi || []).filter(r=>`${r.nome} ${r.cognome}`.toLocaleLowerCase("it").includes(ricerca.trim().toLocaleLowerCase("it"))).map(r=><article key={r.bambino_id} className="ars-com-riga-iscrizione">
+        <div><strong>{r.nome} {r.cognome}</strong><p>{r.anno_frequentato}° → {r.anno_da_frequentare}° anno · {r.con_account ? "Con account" : "Senza account"}</p></div>
+        {r.situazione === "da_rinnovare" ? <button type="button" className="ars-sac-conferma" disabled={occupato || !modalita} onClick={()=>apri(r)}>Apri rinnovo</button> : <strong>{r.situazione === "rinnovato" ? "Già rinnovato" : "Pratica da verificare"}</strong>}
+      </article>)}
+    </>}
+    {preparata && !esito && <form onSubmit={registra}>
+      <h5>{d.nome} {d.cognome} — {preparata.anno_percorso}° anno · {preparata.anno_pastorale}</h5>
+      <p>Genitore: {d.genitore1Nome} {d.genitore1Cognome}</p>
+      <fieldset><legend>Recapiti e residenza</legend><div className="ars-com-segreteria-campi">{campi.map(([k,label,tipo])=><label key={k}>{label}<input type={tipo} value={patch[k] ?? d[k] ?? ""} disabled={occupato} onChange={e=>setPatch(v=>({...v,[k]:e.target.value}))}/></label>)}</div></fieldset>
+      <p>I consensi account e chat rimangono invariati. I documenti precedentemente acquisiti vengono recuperati dal sistema.</p>
+      <fieldset><legend>Informativa privacy</legend><details><summary>Leggi informativa — versione {preparata.privacy_versione}</summary><p style={{whiteSpace:"pre-wrap"}}>{preparata.informativa_privacy}</p></details>
+      <label className="ars-com-segreteria-spunta"><input type="checkbox" required checked={privacy} disabled={occupato} onChange={e=>setPrivacy(e.target.checked)}/>Il genitore ha ricevuto e preso visione dell’informativa.</label></fieldset>
+      {cartacea ? <label className="ars-com-segreteria-spunta"><input type="checkbox" required checked={firma} disabled={occupato} onChange={e=>setFirma(e.target.checked)}/>Il genitore ha firmato la domanda cartacea.</label> : <p>Il genitore confermerà la domanda nella propria area personale.</p>}
+      <div className="ars-com-segreteria-azioni"><button type="button" className="ars-sac-stampa" disabled={occupato} onClick={()=>setPreparata(null)}>Torna all’elenco</button><button type="submit" className="ars-sac-conferma" disabled={occupato || !privacy || !modalita || (cartacea && !firma)}>{occupato ? "Registrazione…" : "Registra rinnovo"}</button></div>
+    </form>}
+    {!preparata && <button type="button" className="ars-sac-stampa" disabled={occupato} onClick={onAnnulla}>Torna alle iscrizioni</button>}
+  </section>;
+}
+
 function IscrizioniComunioneParroco({ parrocchiaId, nomeParrocchia, annoAttivo }) {
   const [domande, setDomande] = useState([]);
   const [caricamento, setCaricamento] = useState(true);
@@ -1057,7 +1140,7 @@ function IscrizioniComunioneParroco({ parrocchiaId, nomeParrocchia, annoAttivo }
     <p>Ogni domanda passa automaticamente da «Incomplete» a «Complete» quando sono presenti tutti i dati e i documenti richiesti. Non occorre approvarla o archiviare manualmente. I gruppi si formano nella card 05.</p>
     {internoObbligatorio === null && !caricamento && <p className="ars-com-errore-iscrizioni" role="alert">Impossibile leggere la regola dei certificati. Aggiorna l'elenco prima di considerare complete le domande.</p>}
     <button type="button" className="ars-sac-stampa" onClick={() => setAggiorna(v => v + 1)} disabled={caricamento}>Aggiorna elenco</button>
-    <div className="ars-com-sottocard-grid" role="group" aria-label="Sezioni delle iscrizioni">
+    <div className="ars-com-sottocard-grid" role="group" aria-label="Sezioni delle iscrizioni" style={{gridTemplateColumns:"repeat(auto-fit,minmax(210px,1fr))"}}>
       <button type="button" onClick={() => cambiaSezione("incomplete")}
         className={`ars-com-sottocard ${sezioneCard === "incomplete" ? "ars-com-sottocard-attiva" : ""}`}>
         <strong>Domande incomplete</strong><span>{incomplete.length} pratiche da completare</span>
@@ -1067,9 +1150,10 @@ function IscrizioniComunioneParroco({ parrocchiaId, nomeParrocchia, annoAttivo }
         <strong>Archivio iscrizioni</strong><span>{complete.length} pratiche complete</span>
       </button>
       <button type="button" onClick={() => cambiaSezione("segreteria")}
-        className={`ars-com-sottocard ${sezioneCard === "segreteria" ? "ars-com-sottocard-attiva" : ""}`}>
+        className={`ars-com-sottocard ${sezioneCard === "rinnovi" ? <RinnoviComunioneSegreteria key={parrocchiaId} parrocchiaId={parrocchiaId} revisione={aggiorna} onSalvata={iscrizioneRegistrata} onAnnulla={()=>cambiaSezione("incomplete")} /> : sezioneCard === "segreteria" ? "ars-com-sottocard-attiva" : ""}`}>
         <strong>Nuova iscrizione in segreteria</strong><span>Con account o senza account</span>
       </button>
+      <button type="button" onClick={() => cambiaSezione("rinnovi")} className={`ars-com-sottocard ${sezioneCard === "rinnovi" ? "ars-com-sottocard-attiva" : ""}`}><strong>Rinnovi in segreteria</strong><span>Ragazzi già frequentanti</span></button>
     </div>
     {messaggio && <p className="ars-com-messaggio-documenti" role="status">{messaggio}</p>}
     {ricevutaSegreteria && <section className="ars-com-ricevuta-nuova" aria-label="Ricevuta iscrizione da consegnare">
@@ -1113,7 +1197,7 @@ function IscrizioniComunioneParroco({ parrocchiaId, nomeParrocchia, annoAttivo }
             <div className="ars-com-anagrafica-iscrizione">
               <strong>{[d.nome, d.cognome].filter(Boolean).join(" ") || "Ragazzo"}</strong>
               <span>{r.anno_percorso}° anno · {r.anno_pastorale} · {mostraDataComunione(r.presentata_il)}</span>
-              {d.modalitaPresentazione?.startsWith("segreteria_") && <small>Registrata in segreteria</small>}
+              {(d.modalitaPresentazione?.startsWith("segreteria_") || d.modalitaPresentazione?.startsWith("rinnovo_segreteria_")) && <small>Registrata in segreteria</small>}
               <small>Genitore: {[d.genitore1Nome, d.genitore1Cognome].filter(Boolean).join(" ") || "—"}</small>
               {mancanze.tutto.length > 0 ?
                 <div className="ars-com-mancanze" role="status">
