@@ -480,7 +480,7 @@ function StatoDomandeComunioneGenitore({ parrocchiaId, utenteId, nuovaIscrizione
       }
       if (!pratica.privacy_presa_visione_il) datiMancanti.push("Presa visione privacy");
       const firmaRegistrata = documentoConfermato(pratica,"domanda_firmata") || Boolean(pratica.firma_id || pratica.firma_registrata_il) || firmateOra.includes(pratica.id);
-      const firmaDaConfermare = d.modalitaPresentazione === "segreteria_con_account" && !firmaRegistrata;
+      const firmaDaConfermare = ["segreteria_con_account","rinnovo_segreteria_con_account"].includes(d.modalitaPresentazione) && !firmaRegistrata;
       if (firmaDaConfermare) datiMancanti.push(firmaConsentita === true
         ? "Conferma la domanda nell'app qui sotto"
         : firmaConsentita === false ? "Firma da consegnare alla parrocchia"
@@ -588,6 +588,29 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
   const nominativoFirma = [modulo.genitore1Nome.trim(), modulo.genitore1Cognome.trim()].filter(Boolean).join(" ");
   const [confermaFirma, setConfermaFirma] = useState(false);
   const [fotoPrimaInvio, setFotoPrimaInvio] = useState({});
+  const [precedentiRinnovo, setPrecedentiRinnovo] = useState([]);
+  const [sceltaRinnovo, setSceltaRinnovo] = useState("");
+  const [erroreRinnovo, setErroreRinnovo] = useState("");
+  const rinnovo = Number(modulo.annoPercorso) > 1;
+  useEffect(() => {
+    let vivo=true;
+    setPrecedentiRinnovo([]); setErroreRinnovo("");
+    if (!parrocchiaId || !utenteId || !mostraModulo) return;
+    supabase.rpc("ars_comunione_mie_domande", {p_parrocchia_id:parrocchiaId,p_utente_id:utenteId}).then(({data,error})=>{
+      if (!vivo) return;
+      if(error || !Array.isArray(data)) setErroreRinnovo(error?.message || "Domande precedenti non disponibili.");
+      else setPrecedentiRinnovo(data);
+    });
+    return ()=>{vivo=false;};
+  },[parrocchiaId,utenteId,mostraModulo]);
+  function scegliRinnovo(id) {
+    setSceltaRinnovo(id); setConfermaFirma(false); setFotoPrimaInvio({}); setMessaggio("");
+    const r=precedentiRinnovo.find(x=>x.id===id);
+    if (!r) {setModulo(v=>({...MODULO_VUOTO,annoPercorso:v.annoPercorso}));return;}
+    const dati=Object.fromEntries(Object.keys(MODULO_VUOTO).filter(k=>Object.prototype.hasOwnProperty.call(r.dati_modulo || {},k)).map(k=>[k,r.dati_modulo[k] ?? MODULO_VUOTO[k]]));
+    setModulo(v=>({...MODULO_VUOTO,...dati,annoPercorso:v.annoPercorso,privacyVista:false,autorizzaAccount:false,autorizzaChat:false}));
+  }
+
 
   useEffect(() => {
     let attivo = true;
@@ -713,6 +736,7 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
       (modalitaDisponibili !== "entrambe" && modalitaFirma !== modalitaDisponibili))
       return "La modalità di conferma è cambiata. Riapri la domanda per aggiornarla.";
     if (!privacyPubblicata) return "La parrocchia deve ancora pubblicare l'informativa privacy.";
+    if (rinnovo && !sceltaRinnovo) return "Seleziona il ragazzo da rinnovare.";
     if (!aperto) return "Le iscrizioni per l'anno scelto non sono aperte.";
     for (const chiave of ["nome", "cognome", "dataNascita", "luogoNascita", "indirizzo", "comune", "genitore1Nome", "genitore1Cognome"]) {
       if (!String(modulo[chiave] || "").trim()) return "Compila i dati obbligatori del bambino e del genitore.";
@@ -726,8 +750,8 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
     if (!modulo.privacyVista) return "Leggi l'informativa e conferma di averne preso visione.";
     if (modalitaFirma === "app" && !confermaFirma)
       return "Dichiara di aver preso visione della domanda e confermane il contenuto.";
-    if (modulo.autorizzaAccount && ricerca !== "ready") return "Prima di autorizzare l'account, completa la ricerca dei possibili account esistenti.";
-    if (modulo.autorizzaAccount && !sceltaAccount) return "Seleziona l'account di tuo figlio o scegli 'Nessuno di questi'.";
+    if (!rinnovo && modulo.autorizzaAccount && ricerca !== "ready") return "Prima di autorizzare l'account, completa la ricerca dei possibili account esistenti.";
+    if (!rinnovo && modulo.autorizzaAccount && !sceltaAccount) return "Seleziona l'account di tuo figlio o scegli 'Nessuno di questi'.";
     return "";
   }
 
@@ -749,9 +773,9 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
       p_anno_percorso: Number(modulo.annoPercorso),
       p_dati: dati,
       p_privacy_presa_visione: true,
-      p_consenso_account: modulo.autorizzaAccount,
-      p_consenso_chat: modulo.autorizzaAccount && modulo.autorizzaChat,
-      p_account_esistente_id: modulo.autorizzaAccount && !["nessuno", "nonso"].includes(sceltaAccount)
+      p_consenso_account: !rinnovo && modulo.autorizzaAccount,
+      p_consenso_chat: !rinnovo && modulo.autorizzaAccount && modulo.autorizzaChat,
+      p_account_esistente_id: !rinnovo && modulo.autorizzaAccount && !["nessuno", "nonso"].includes(sceltaAccount)
         ? (sceltaAccount || null) : null,
       p_modalita_firma: modalitaFirma,
       p_nominativo_firma: nominativoFirma,
@@ -836,7 +860,7 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
         <p>{config.informazioni || "Informazioni sulle iscrizioni e il percorso di Prima Comunione."}</p>
         {!privacyPubblicata && <p className="ars-sac-errore">L'informativa privacy non è ancora pubblicata: la domanda non può essere inviata.</p>}
       </div>
-      <p>Il genitore presenta la domanda per il primo anno oppure ricompila il modulo per ogni rinnovo annuale.</p>
+      <p>Il genitore presenta la domanda per il primo anno oppure seleziona il figlio già iscritto per recuperare i dati del rinnovo annuale.</p>
       <div className="ars-sac-azioni">
         <button className="ars-sac-azione" type="button" onClick={() => setMostraModulo(v => !v)}>
           {mostraModulo ? "Chiudi il modulo" : "Compila iscrizione o rinnovo"}
@@ -855,7 +879,7 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
       <p>I campi contrassegnati con * sono obbligatori per inviare la domanda.</p>
       <fieldset><legend>Anno di catechismo</legend>
         <label className="ars-sac-campo"><span>Anno del percorso</span>
-          <select value={modulo.annoPercorso} onChange={e => aggiorna("annoPercorso", e.target.value)}>
+          <select value={modulo.annoPercorso} onChange={e => {setSceltaRinnovo("");setModulo({...MODULO_VUOTO,annoPercorso:e.target.value});setConfermaFirma(false);setFotoPrimaInvio({});setMessaggio("");}}>
             {[1, 2, 3].filter(n => n <= durata).map(n => <option value={String(n)} key={n}>{n}° anno — {n === 1 ? "nuova iscrizione" : "rinnovo"}</option>)}
           </select>
         </label>
@@ -863,6 +887,12 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
           {!aperto && <strong> Attualmente chiuse per questo anno.</strong>}</p>
       </fieldset>
 
+      {rinnovo && <fieldset><legend>Ragazzo da rinnovare</legend>
+        {erroreRinnovo && <p role="alert">{erroreRinnovo}</p>}
+        <label className="ars-sac-campo">Seleziona tuo figlio<select value={sceltaRinnovo} required onChange={e=>scegliRinnovo(e.target.value)}>
+          <option value="">Seleziona</option>{precedentiRinnovo.filter(r=>Number(r.anno_percorso)===Number(modulo.annoPercorso)-1 && r.anno_pastorale===`${Number(String(config.anno_pastorale).split("/")[0])-1}/${String(config.anno_pastorale).split("/")[0]}` && (!r.stato || r.stato==="presentata") && !r.annullata_il).map(r=><option key={r.id} value={r.id}>{r.dati_modulo?.nome} {r.dati_modulo?.cognome}</option>)}
+        </select></label><p>I dati della domanda precedente vengono recuperati. Se il ragazzo non compare, rivolgiti alla segreteria.</p>
+      </fieldset>}
       <fieldset><legend>Dati del bambino</legend><div className="ars-sac-form-grid">
         {campo("nome", "Nome", "text", true)}{campo("cognome", "Cognome", "text", true)}
         {campo("dataNascita", "Data di nascita", "date", true)}{campo("luogoNascita", "Luogo di nascita", "text", true)}
@@ -914,7 +944,7 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
         </div>
       </fieldset>
 
-      <fieldset><legend>Account personale del ragazzo — facoltativo</legend>
+      {!rinnovo && <fieldset><legend>Account personale del ragazzo — facoltativo</legend>
         <p>Se tuo figlio ha già un account Ars Liturgica puoi riutilizzarlo. L'iscrizione al Catechismo è possibile anche senza autorizzare un account.</p>
         {spunta("autorizzaAccount", "Autorizzo l'utilizzo o la creazione di un account Ars Liturgica per mio figlio.")}
         {modulo.autorizzaAccount && <div className="ars-sac-scelta-account">
@@ -940,7 +970,8 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
           {spunta("autorizzaChat", "Autorizzo separatamente mio figlio a partecipare allo spazio di dialogo del proprio gruppo di catechismo, seguito dalla parrocchia.")}
           <p className="ars-sac-avvertenza">Il ragazzo non avrà accesso ai dati riservati del genitore né ai pagamenti. Nessuna conversazione privata fra ragazzi.</p>
         </div>}
-      </fieldset>
+      </fieldset>}
+      {rinnovo && <p>I consensi account e chat già registrati rimangono invariati.</p>}
 
       <fieldset><legend>Informativa privacy della parrocchia</legend>
         {privacyPubblicata ? <>
@@ -966,7 +997,7 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
         onModalitaChange={setModalitaFirma} conferma={confermaFirma}
         onConfermaChange={setConfermaFirma} nominativo={nominativoFirma}
         disabilitato={Boolean(ricevuta)} />}
-      {!ricevuta && <fieldset className="ars-com-foto-preinvio">
+      {!ricevuta && !(rinnovo && documentoConfermato(precedentiRinnovo.find(r=>r.id===sceltaRinnovo) || {},"certificato_battesimo")) && <fieldset className="ars-com-foto-preinvio">
         <legend>Certificato di Battesimo</legend>
         {modulo.battesimoInQuestaParrocchia === false ||
          (modulo.battesimoInQuestaParrocchia === true && config.certificato_battesimo_interno_obbligatorio)
@@ -1007,7 +1038,7 @@ function ModuloComunione({ parrocchiaId, utenteId, nomeParrocchia, onApriQuote }
           </div>
           <p>Chiedo l’iscrizione del minore sopra indicato al percorso di preparazione alla Prima Comunione.</p>
           <p>Modalità di conferma: {modalitaFirma === "app" ? "Presa visione e conferma nell’app" : "Firma su carta"}.</p>
-          <p>Autorizzazione account: {modulo.autorizzaAccount ? "Sì" : "No"} — Autorizzazione dialogo del gruppo: {modulo.autorizzaAccount && modulo.autorizzaChat ? "Sì" : "No"}.</p>
+          {rinnovo ? <p>I consensi account e chat già registrati rimangono invariati.</p> : <p>Autorizzazione account: {modulo.autorizzaAccount ? "Sì" : "No"} — Autorizzazione dialogo del gruppo: {modulo.autorizzaAccount && modulo.autorizzaChat ? "Sì" : "No"}.</p>}
           <p>Presa visione dell'informativa privacy versione {versionePrivacy}: {modulo.privacyVista ? "Confermata online" : "Da confermare"}.</p>
           <div className="ars-sac-firme-stampa">
             <p>Luogo e data: ____________________________________________</p>
