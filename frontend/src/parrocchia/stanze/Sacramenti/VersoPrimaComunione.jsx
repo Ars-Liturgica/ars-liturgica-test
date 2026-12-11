@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../../supabaseClient';
 import PreparazionePrimaComunione from './PreparazionePrimaComunione';
 import OrganizzazioneLiturgica from './OrganizzazioneLiturgica';
+import IndicazioniFamiglie from './IndicazioniFamiglie';
 
 const CARDS = [
  ['▦','Programmazione celebrazioni','Date, orari e comunicandi'],
@@ -60,9 +61,9 @@ export default function VersoPrimaComunione({parrocchiaId,annoPastorale,utenteId
  const bloccato=busy||carica;
  const cambia=(k,v)=>setForm(f=>({...f,[k]:v}));
  return <section className="ars-vpc"><style>{CSS}</style>
- {pagina===null?<><div className="vpc-hero"><span aria-hidden="true">✝</span><h2>Verso la Prima Comunione</h2><p>Preparazione, organizzazione e celebrazione del sacramento</p></div><div className="vpc-cards">{CARDS.map(([icona,titolo,sotto],i)=><button type="button" className="vpc-card" key={titolo} onClick={()=>{setPagina(i);setMessaggio('');setErrore('');}}><span className="vpc-icon" aria-hidden="true">{icona}</span><strong>{titolo}</strong><span>{sotto}</span><span className="vpc-arrow" aria-hidden="true">›</span>{i>2&&<small>In preparazione</small>}</button>)}</div></>:<>
+ {pagina===null?<><div className="vpc-hero"><span aria-hidden="true">✝</span><h2>Verso la Prima Comunione</h2><p>Preparazione, organizzazione e celebrazione del sacramento</p></div><div className="vpc-cards">{CARDS.map(([icona,titolo,sotto],i)=><button type="button" className="vpc-card" key={titolo} onClick={()=>{setPagina(i);setMessaggio('');setErrore('');}}><span className="vpc-icon" aria-hidden="true">{icona}</span><strong>{titolo}</strong><span>{sotto}</span><span className="vpc-arrow" aria-hidden="true">›</span>{i>3&&<small>In preparazione</small>}</button>)}</div></>:<>
  <header className="vpc-head"><button type="button" disabled={busy} onClick={torna}>‹ Indietro</button><div><h3>{CARDS[pagina][1]}</h3><p>{CARDS[pagina][2]}</p></div></header>
- {pagina===1?<PreparazionePrimaComunione key={chiave} parrocchiaId={parrocchiaId} utenteId={utenteId} solaLettura={solaLettura}/>:pagina===2?<OrganizzazioneLiturgica key={chiave} parrocchiaId={parrocchiaId} utenteId={utenteId} solaLettura={solaLettura} nomeParrocchia={nomeParrocchia}/>:pagina!==0?<p className="vpc-panel">Questa sezione sarà disponibile al completamento dello sviluppo.</p>:<>
+ {pagina===1?<PreparazionePrimaComunione key={chiave} parrocchiaId={parrocchiaId} utenteId={utenteId} solaLettura={solaLettura}/>:pagina===2?<OrganizzazioneLiturgica key={chiave} parrocchiaId={parrocchiaId} utenteId={utenteId} solaLettura={solaLettura} nomeParrocchia={nomeParrocchia}/>:pagina===3?<IndicazioniFamiglie key={chiave} parrocchiaId={parrocchiaId} utenteId={utenteId} solaLettura={solaLettura}/>:pagina!==0?<p className="vpc-panel">Questa sezione sarà disponibile al completamento dello sviluppo.</p>:<>
  <div className="vpc-toolbar"><strong>Anno pastorale {anno||annoPastorale||''}</strong>{!solaLettura&&<button type="button" className="vpc-primary" disabled={bloccato||!puoCreare||!!errore} onClick={()=>{setForm(nuovo());setAperta(null);setSelezionati([]);setMessaggio('');}}>+ Nuova celebrazione</button>}</div>
  <details className="vpc-panel"><summary>Come utilizzare questa pagina</summary>{solaLettura?<p>In questa pagina puoi consultare la data, l'orario e il luogo della celebrazione della Prima Comunione. Non è necessario effettuare prenotazioni o confermare la partecipazione. Qualora avessi necessità di cambiare la data della celebrazione, rivolgiti al parroco o al tuo catechista, che provvederà a concordare con te una soluzione.</p>:<>
  <p>Da questa pagina puoi organizzare tutte le celebrazioni delle Prime Comunioni della tua parrocchia, scegliendo liberamente le date, gli orari, i luoghi e i ragazzi che parteciperanno a ciascuna celebrazione.</p>
