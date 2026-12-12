@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 
-const API = 'https://www.genesiartesacra.it/wp-json/wc/store/v1/';
 export const TAGLIE_TUNICHE = ['100','103','105','108','110','113','115','118','120','123','125','128','130','133','135','138'];
 const arr = x => Array.isArray(x) ? x : [];
 export function testoCatalogo(value) {
@@ -9,13 +8,22 @@ export function testoCatalogo(value) {
   doc.querySelectorAll('br,p,li,div').forEach(x=>x.append('\n'));
   return (doc.body.textContent || '').replace(/https?:\/\/[^\s]+/gi,'').replace(/(?:www\.)?genesiartesacra\.it/gi,'').replace(/Genesi Arte Sacra/gi,'').trim();
 }
-async function pagine(endpoint, params, signal) {
+async function caricaCategorie(signal) {
+  const res = await fetch('/api/categorie', {signal,cache:'no-store'});
+  if(!res.ok) throw new Error('Categorie non disponibili ('+res.status+').');
+  const items = await res.json();
+  if(!Array.isArray(items)) throw new Error('Risposta delle categorie non valida.');
+  return items;
+}
+async function pagine(params, signal) {
   const result = new Map();
   for(let page=1; page<=100; page++) {
-    const url = new URL(endpoint, API);
-    Object.entries({...params,per_page:100,page}).forEach(([k,v])=>url.searchParams.set(k,String(v)));
-    const res = await fetch(url,{signal,credentials:'omit',cache:'no-store'});
-    if(!res.ok) throw new Error('Catalogo non disponibile ('+res.status+').');
+    const query = new URLSearchParams({...params,per_page:'100',page:String(page)});
+    const res = await fetch('/api/prodotti?'+query.toString(),{signal,cache:'no-store'});
+    if(!res.ok) {
+      const d = await res.json().catch(()=>null);
+      throw new Error(d?.messaggio || 'Catalogo non disponibile ('+res.status+').');
+    }
     const items = await res.json();
     if(!Array.isArray(items)) throw new Error('Risposta del catalogo non valida.');
     let added=0;
@@ -45,10 +53,17 @@ function taglieProdotto(p){
   for(const v of arr(p.variations)) for(const a of arr(v.attributes)) if(/tagli|misur|lunghezz|size/i.test(a.name||a.attribute||'')) names.push(a.value);
   return TAGLIE_TUNICHE.filter(t=>names.some(n=>String(n||'').trim().match(/^\d{3}(?:\s*cm)?$/i)?.[0].replace(/\s*cm$/i,'')===t));
 }
+function indirizzoFoto(value) {
+  const u = new URL(value);
+  if (u.protocol === 'https:' && ['www.genesiartesacra.it','genesiartesacra.it'].includes(u.hostname)) {
+    return '/api/prodotti?'+new URLSearchParams({foto:u.href}).toString();
+  }
+  return value;
+}
 export function immagineNeutra(fileOrUrl, signal){
   // Re-encode pixels, not original file or URL. No supplier metadata in the stored image.
   return (async()=>{
-    const blob = typeof fileOrUrl==='string' ? await (async()=>{const r=await fetch(fileOrUrl,{credentials:'omit',signal});if(!r.ok)throw new Error('Foto non disponibile.');return r.blob();})() : fileOrUrl;
+    const blob = typeof fileOrUrl==='string' ? await (async()=>{const r=await fetch(indirizzoFoto(fileOrUrl),{credentials:'omit',signal});if(!r.ok)throw new Error('Foto non disponibile.');return r.blob();})() : fileOrUrl;
     if(!blob || !/^image\/(jpeg|png|webp)$/i.test(blob.type) || blob.size>15*1024*1024) throw new Error('Scegli una foto JPG, PNG o WebP fino a 15 MB.');
     const url=URL.createObjectURL(blob);
     try{
@@ -66,19 +81,19 @@ export default function CatalogoGenesi({categoriaSlug='prima-comunione',onSelect
   const [cats,setCats]=useState([]),[root,setRoot]=useState(null),[selected,setSelected]=useState(null),[products,setProducts]=useState([]),[search,setSearch]=useState(''),[loading,setLoading]=useState(true),[error,setError]=useState(''),[revision,setRevision]=useState(0);
   useEffect(()=>{
     const controller=new AbortController();setLoading(true);setError('');setRoot(null);setSelected(null);setCats([]);setProducts([]);
-    (async()=>{try{const all=await pagine('products/categories',{hide_empty:false},controller.signal);const r=all.find(c=>c.slug===categoriaSlug);if(!r)throw new Error('Categoria del sacramento non trovata.');if(controller.signal.aborted)return;setCats(all.filter(c=>discendenti(all,r.id).has(Number(c.id))));setRoot(r);setSelected(r.id);}catch(e){if(!controller.signal.aborted){setError(e.message||'Catalogo non disponibile.');setLoading(false);}}})();
+    (async()=>{try{const all=await caricaCategorie(controller.signal);const r=all.find(c=>c.slug===categoriaSlug);if(!r)throw new Error('Categoria del sacramento non trovata.');if(controller.signal.aborted)return;setCats(all.filter(c=>discendenti(all,r.id).has(Number(c.id))));setRoot(r);setSelected(r.id);}catch(e){if(!controller.signal.aborted){setError(e.message||'Catalogo non disponibile.');setLoading(false);}}})();
     return()=>controller.abort();
   },[categoriaSlug,revision]);
   useEffect(()=>{
     if(!root || selected===null)return;
     const controller=new AbortController();setLoading(true);setError('');setProducts([]);
     const ids=discendenti(cats,selected);
-    (async()=>{try{const items=await pagine('products',{category:[...ids].join(','),category_operator:'in'},controller.signal);if(!controller.signal.aborted)setProducts(items.filter(p=>arr(p.categories).some(c=>ids.has(Number(c.id)))));}catch(e){if(!controller.signal.aborted)setError(e.message||'Catalogo non disponibile.');}finally{if(!controller.signal.aborted)setLoading(false);}})();
+    (async()=>{try{const items=await pagine({category:[...ids].join(',')},controller.signal);if(!controller.signal.aborted)setProducts(items.filter(p=>arr(p.categories).some(c=>ids.has(Number(c.id)))));}catch(e){if(!controller.signal.aborted)setError(e.message||'Catalogo non disponibile.');}finally{if(!controller.signal.aborted)setLoading(false);}})();
     return()=>controller.abort();
   },[cats,root,selected]);
   const filtered=products.filter(p=>`${testoCatalogo(p.name)} ${p.sku||''}`.toLowerCase().includes(search.toLowerCase().trim()));
   const parent=cats.find(c=>Number(c.id)===Number(selected));
-  return <section className="vpc-panel"><div className="vpc-toolbar"><h3>Catalogo {root?testoCatalogo(root.name):'Genesi Arte Sacra'}</h3><button type="button" onClick={onClose}>Chiudi catalogo</button></div>
+  return <section className="vpc-panel"><div className="vpc-toolbar"><h3>Catalogo {root?testoCatalogo(root.name):'Genesi Arte Sacra'}</h3>{onClose&&<button type="button" onClick={onClose}>Chiudi catalogo</button>}</div>
     {root&&<div className="vpc-actions"><button type="button" disabled={Number(selected)===Number(root.id)} onClick={()=>setSelected(root.id)}>Tutte le categorie</button>{Number(selected)!==Number(root.id)&&<button type="button" onClick={()=>setSelected(parent?.parent||root.id)}>Indietro</button>}{cats.filter(c=>Number(c.parent)===Number(selected)).map(c=><button type="button" key={c.id} onClick={()=>{setSearch('');setSelected(c.id);}}>{testoCatalogo(c.name)}</button>)}</div>}
     <label>Cerca nel catalogo<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Nome o codice articolo"/></label>
     {loading&&<p role="status">Caricamento catalogo…</p>}{error&&<p role="alert" className="vpc-error">{error} <button type="button" onClick={()=>setRevision(v=>v+1)}>Riprova</button></p>}
