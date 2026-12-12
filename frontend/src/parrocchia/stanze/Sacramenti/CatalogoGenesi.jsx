@@ -5,8 +5,9 @@ const arr = x => Array.isArray(x) ? x : [];
 export function testoCatalogo(value) {
   const doc = new DOMParser().parseFromString(String(value || ''), 'text/html');
   doc.querySelectorAll('script,style,iframe').forEach(x=>x.remove());
+  doc.querySelectorAll('a').forEach(x=>{if(/clicca|scarica|modulo|acquista/i.test(x.textContent||''))x.remove();});
   doc.querySelectorAll('br,p,li,div').forEach(x=>x.append('\n'));
-  return (doc.body.textContent || '').replace(/https?:\/\/[^\s]+/gi,'').replace(/(?:www\.)?genesiartesacra\.it/gi,'').replace(/Genesi Arte Sacra/gi,'').trim();
+  return (doc.body.textContent || '').replace(/https?:\/\/[^\s]+/gi,'').replace(/(?:www\.)?genesiartesacra\.it/gi,'').replace(/Genesi Arte Sacra/gi,'').replace(/CLICCA QUI PER SCARICARE IL MODULO[^\n]*/gi,'').trim();
 }
 async function caricaCategorie(signal) {
   const res = await fetch('/api/categorie', {signal,cache:'no-store'});
@@ -47,11 +48,12 @@ function categoriaProdotto(p){
   if(/ricord/.test(s)) return 'ricordi';
   return 'altro';
 }
+export function codiceCatalogo(p){return String(p.sku||'').trim() || (testoCatalogo(p.name).match(/\bart\.?\s*([A-Z0-9][A-Z0-9._/-]*)/i)?.[1]||'').replace(/[.,;]+$/,'');}
 function taglieProdotto(p){
   const names=[];
   for(const a of arr(p.attributes)) if(/tagli|misur|lunghezz|size/i.test(`${a.name} ${a.taxonomy}`)) for(const t of arr(a.terms)) names.push(t.name);
   for(const v of arr(p.variations)) for(const a of arr(v.attributes)) if(/tagli|misur|lunghezz|size/i.test(a.name||a.attribute||'')) names.push(a.value);
-  return TAGLIE_TUNICHE.filter(t=>names.some(n=>String(n||'').trim().match(/^\d{3}(?:\s*cm)?$/i)?.[0].replace(/\s*cm$/i,'')===t));
+  return [...new Set(names.map(n=>String(n||'').trim().match(/^\d{2,3}(?:\s*cm)?$/i)?.[0].replace(/\s*cm$/i,'')).filter(Boolean))].sort((a,b)=>Number(a)-Number(b));
 }
 function indirizzoFoto(value) {
   const u = new URL(value);
@@ -63,7 +65,7 @@ function indirizzoFoto(value) {
 export function immagineNeutra(fileOrUrl, signal){
   // Re-encode pixels, not original file or URL. No supplier metadata in the stored image.
   return (async()=>{
-    const blob = typeof fileOrUrl==='string' ? await (async()=>{const r=await fetch(indirizzoFoto(fileOrUrl),{credentials:'omit',signal});if(!r.ok)throw new Error('Foto non disponibile.');return r.blob();})() : fileOrUrl;
+    const blob = typeof fileOrUrl==='string' ? await (async()=>{const r=await fetch(indirizzoFoto(fileOrUrl),{credentials:'same-origin',signal});if(!r.ok)throw new Error('Foto non disponibile.');return r.blob();})() : fileOrUrl;
     if(!blob || !/^image\/(jpeg|png|webp)$/i.test(blob.type) || blob.size>15*1024*1024) throw new Error('Scegli una foto JPG, PNG o WebP fino a 15 MB.');
     const url=URL.createObjectURL(blob);
     try{
@@ -98,6 +100,6 @@ export default function CatalogoGenesi({categoriaSlug='prima-comunione',onSelect
     <label>Cerca nel catalogo<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Nome o codice articolo"/></label>
     {loading&&<p role="status">Caricamento catalogo…</p>}{error&&<p role="alert" className="vpc-error">{error} <button type="button" onClick={()=>setRevision(v=>v+1)}>Riprova</button></p>}
     {!loading&&!error&&!filtered.length&&<p>Nessun articolo trovato.</p>}
-    <div className="if-articoli">{filtered.map(p=><article key={p.id} className="vpc-panel">{p.images?.[0]?.src&&<img src={p.images[0].src} loading="lazy" referrerPolicy="no-referrer" alt={testoCatalogo(p.name)}/>}<h4>{testoCatalogo(p.name)}</h4>{p.sku&&<small>Art. {p.sku}</small>}<div><button type="button" className="vpc-primary" onClick={()=>onSelect({id:null,nome:testoCatalogo(p.name),descrizione:testoCatalogo(p.short_description||p.description),codice_articolo:String(p.sku||''),categoria:categoriaProdotto(p),immagine_url:'',fotoCatalogo:p.images?.[0]?.src||'',prodotto_url:p.permalink||null,taglie_disponibili:taglieProdotto(p),prezzo_unitario:'',ordinabile:true,obbligatorio:false,scadenza_ordini:'',note:'',ordine:0,pubblicato:false})}>Seleziona</button></div></article>)}</div>
+    <div className="if-articoli">{filtered.map(p=><article key={p.id} className="vpc-panel">{p.images?.[0]?.src&&<img src={p.images[0].src} loading="lazy" referrerPolicy="no-referrer" alt={testoCatalogo(p.name)}/>}<h4>{testoCatalogo(p.name)}</h4>{p.sku&&<small>Art. {p.sku}</small>}<div><button type="button" className="vpc-primary" onClick={()=>onSelect({id:null,nome:testoCatalogo(p.name),descrizione:testoCatalogo(p.short_description||p.description),codice_articolo:codiceCatalogo(p),categoria:categoriaProdotto(p),immagine_url:'',fotoCatalogo:p.images?.[0]?.src||'',prodotto_url:p.permalink||null,taglie_disponibili:taglieProdotto(p),prezzo_unitario:'',ordinabile:true,obbligatorio:false,scadenza_ordini:'',note:'',ordine:0,pubblicato:false})}>Seleziona</button></div></article>)}</div>
   </section>;
 }
