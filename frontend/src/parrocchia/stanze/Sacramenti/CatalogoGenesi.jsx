@@ -52,6 +52,7 @@ function categoriaProdotto(p){
 }
 export function codiceCatalogo(p){return String(p.sku||'').trim() || (testoCatalogo(p.name).match(/\bart\.?\s*([A-Z0-9][A-Z0-9._/-]*)/i)?.[1]||'').replace(/[.,;]+$/,'');}
 function taglieProdotto(p){
+  if(categoriaProdotto(p)==='tunichette') return [...TAGLIE_TUNICHE];
   const names=[];
   const isSize = categoriaProdotto(p)==='tunichette' ? /tagli|misur|lunghezz|size/i : /tagli|size/i;
   for(const a of arr(p.attributes)) if(isSize.test(`${a.name} ${a.taxonomy}`)) for(const t of arr(a.terms)) names.push(t.name);
