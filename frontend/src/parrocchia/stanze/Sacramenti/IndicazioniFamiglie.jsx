@@ -77,7 +77,7 @@ function ProposteParrocchia({parrocchiaId,onPersonalizza}){
   function gestisci(a,azione){if(azione==='elimina'&&!window.confirm('Eliminare questa proposta?'))return;operazione(async()=>{await rpcArticoli('gestisci',{...base,p_articolo_id:a.id,p_azione:azione});setMessaggio('Operazione completata.');});}
   return <section className="vpc-panel"><h3>Piccoli segni di un grande incontro</h3><div className="vpc-panel"><h4>Catalogo Prima Comunione</h4><p>Tunichette, accessori e ricordi per accompagnare questo importante momento.</p><button type="button" className="vpc-primary" disabled={busy||!!form} onClick={()=>setCatalogo(v=>!v)}>{catalogo?'Chiudi catalogo':'Sfoglia il catalogo Genesi Arte Sacra'}</button></div>
     {errore&&<p role="alert" className="vpc-error">{errore}</p>}{messaggio&&<p role="status" className="vpc-success">{messaggio}</p>}
-    {catalogo&&<CatalogoGenesi categoriaSlug="prima-comunione" onSelect={seleziona} onClose={()=>setCatalogo(false)}/>}
+    {catalogo&&<CatalogoGenesi categoriaSlug="prima-comunione" onSelect={seleziona}/>}
     {form&&<div className="vpc-panel"><h4>Personalizza la proposta</h4><fieldset disabled={busy||fotoBusy}>
       {(form.immagine_url||form.fotoCatalogo)&&<img className="if-foto-proposta" src={form.immagine_url||form.fotoCatalogo} alt="Anteprima della proposta" referrerPolicy="no-referrer"/>}
       {fotoBusy&&<p role="status">Acquisizione della fotografia…</p>}
