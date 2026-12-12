@@ -43,7 +43,9 @@ function discendenti(cats, id) {
 }
 function categoriaProdotto(p){
   const s=arr(p.categories).map(c=>`${c.name} ${c.slug}`).join(' ').toLowerCase();
-  if(/tunic|vestin/.test(s)) return 'tunichette';
+  const nome=testoCatalogo(p.name).toLowerCase();
+  if(/\b(tunic[ae]|tunichett[ae]|vestin[aeo])\b/.test(nome)) return 'tunichette';
+  if(/\b(croc[ei]|crocifiss[oi]|cingol[oi]|braccial[ei]|accessor[io])\b/.test(nome)) return 'accessori';
   if(/accessor|cingol|croc/.test(s)) return 'accessori';
   if(/ricord/.test(s)) return 'ricordi';
   return 'altro';
@@ -51,9 +53,10 @@ function categoriaProdotto(p){
 export function codiceCatalogo(p){return String(p.sku||'').trim() || (testoCatalogo(p.name).match(/\bart\.?\s*([A-Z0-9][A-Z0-9._/-]*)/i)?.[1]||'').replace(/[.,;]+$/,'');}
 function taglieProdotto(p){
   const names=[];
-  for(const a of arr(p.attributes)) if(/tagli|misur|lunghezz|size/i.test(`${a.name} ${a.taxonomy}`)) for(const t of arr(a.terms)) names.push(t.name);
-  for(const v of arr(p.variations)) for(const a of arr(v.attributes)) if(/tagli|misur|lunghezz|size/i.test(a.name||a.attribute||'')) names.push(a.value);
-  return [...new Set(names.map(n=>String(n||'').trim().match(/^\d{2,3}(?:\s*cm)?$/i)?.[0].replace(/\s*cm$/i,'')).filter(Boolean))].sort((a,b)=>Number(a)-Number(b));
+  const isSize = categoriaProdotto(p)==='tunichette' ? /tagli|misur|lunghezz|size/i : /tagli|size/i;
+  for(const a of arr(p.attributes)) if(isSize.test(`${a.name} ${a.taxonomy}`)) for(const t of arr(a.terms)) names.push(t.name);
+  for(const v of arr(p.variations)) for(const a of arr(v.attributes)) if(isSize.test(a.name||a.attribute||'')) names.push(a.value);
+  return [...new Set(names.map(n=>String(n||'').trim().replace(/^(\d{2,3})\s*cm$/i,'$1')).filter(n=>n&&!/fuori[ -]?misura/i.test(n)))].sort((a,b)=>a.localeCompare(b,'it',{numeric:true}));
 }
 function indirizzoFoto(value) {
   const u = new URL(value);
