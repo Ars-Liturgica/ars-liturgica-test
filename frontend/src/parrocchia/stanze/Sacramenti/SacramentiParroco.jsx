@@ -1,6 +1,7 @@
 import RegistroPresenze from "./RegistroPresenze";
 import CalendarioCatechismo from "./CalendarioCatechismo";
 import VersoPrimaComunione from "./VersoPrimaComunione";
+import RegistroPrimeComunioni from "./RegistroPrimeComunioni";
 import React, { useEffect, useRef, useState } from "react";
 import { supabase } from "../../../supabaseClient";
 import { useGestioneChatGruppo, GestioneChatGruppo } from "./SacramentiFedele";
@@ -24,6 +25,7 @@ const sezioniComunione = [
   { id: "presenze", nome: "Presenze", descrizione: "Registro degli incontri" },
   { id: "comunicazioni", nome: "Attività del catechismo", descrizione: "Sondaggi, adesioni e Fabbrica delle idee" },
   { id: "celebrazioni", nome: "Verso la Prima Comunione", descrizione: "Preparazione, organizzazione e celebrazione del sacramento" },
+  { id: "registro", nome: "Registro Prime Comunioni", descrizione: "Consultazione, archivio e stampa delle Prime Comunioni" },
 ];
 
 function Simbolo({ tipo }) {
@@ -3358,6 +3360,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
             <button type="button" key={s.id} className="ars-sac-card ars-sac-card-sezione"
               onClick={() => { setSezione(s.id); setMessaggio(""); }}>
               <span className="ars-sac-numero">{String(i + 1).padStart(2, "0")}</span>
+              {s.id === "registro" && <img src="/registro-prime-comunioni.webp" alt="" style={{width:100,maxWidth:"100%",height:132,objectFit:"contain",borderRadius:5}} />}
               <strong>{s.nome}</strong>
               <span className="ars-sac-descrizione">{s.descrizione}</span>
               {s.id === "impostazioni" && <span className="ars-sac-etichetta">Prima fase</span>}
@@ -3597,6 +3600,8 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
           annoPastorale={impostazioni.anno} durata={impostazioni.durata} />
       ) : sezione === "celebrazioni" ? (
         <VersoPrimaComunione key={[parrocchiaId, impostazioni.anno].join("-")} parrocchiaId={parrocchiaId} annoPastorale={impostazioni.anno} />
+      ) : sezione === "registro" ? (
+        <RegistroPrimeComunioni key={parrocchiaId} parrocchiaId={parrocchiaId} onIndietro={() => setSezione(null)} />
       ) : sezione === "quote" ? (
         <QuoteComunioneParroco key={parrocchiaId} parrocchiaId={parrocchiaId} annoAttivo={impostazioni.anno} nomeParrocchia={nomeParrocchia} onGestisciPagamenti={onGestisciPagamentiComunione || setAnnoGestioneEconomica} tornaDashboard={tornaDashboard} sezioneIniziale={ripresaSituazioneEconomica ? "situazione" : "quote"} />
       ) : sezione === "iscrizioni" ? (
