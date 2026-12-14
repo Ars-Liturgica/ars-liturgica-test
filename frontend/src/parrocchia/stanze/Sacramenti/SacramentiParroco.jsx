@@ -1876,13 +1876,13 @@ function QuoteCresimaParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGesti
     (async () => {
       try {
         const {data, error} = await supabase.from("ars_cresima_impostazioni")
-          .select("anno_pastorale,durata,quota_anno_1,quota_anno_2,quota_anno_3,modalita_contribuzione")
+          .select("anno_pastorale,durata,quote_per_anno,modalita_contribuzione")
           .eq("parrocchia_id", parrocchiaId).maybeSingle();
         if (!vivo) return;
         if (error || !data) throw error || new Error("Salva prima le impostazioni dell'anno catechistico.");
         setConfig(data);
         setModalitaScelta(data.modalita_contribuzione || "quota_stabilita");
-        setQuote(Object.fromEntries([1,2,3].map(n => [n, data[`quota_anno_${n}`] == null ? "" : String(data[`quota_anno_${n}`])])));
+        setQuote(Object.fromEntries(Array.from({length:Number(data.durata)},(_,i)=>i+1).map(n => [n, data.quote_per_anno?.[n] == null ? "" : String(data.quote_per_anno[n])])));
         setMotivi({});
         const elenco = await supabase.rpc("ars_cresima_elenco_rimborsi", {p_parrocchia_id:parrocchiaId,p_anno_pastorale:data.anno_pastorale});
         if (!vivo) return;
@@ -1930,9 +1930,9 @@ function QuoteCresimaParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGesti
       });
       if (error) throw error;
       if (data?.ok === false) throw new Error(data?.messaggio || "Quota non salvata.");
-      setConfig(prev => ({...prev,[`quota_anno_${n}`]:importo}));
+      setConfig(prev => ({...prev,quote_per_anno:{...prev.quote_per_anno,[n]:importo}}));
       setQuote(prev => ({...prev,[n]:String(importo)})); setMotivi(prev=>({...prev,[n]:""}));
-      setMessaggio(`Quota del ${n}° anno salvata.`);
+      setMessaggio(Number(config.durata)>1 ? `Quota del ${n}° anno salvata.` : "Quota del percorso salvata.");
     } catch (err) {setMessaggio("Quota non salvata: " + (err?.message || "riprova"));}
     finally {blocco.current=false;setOccupato("");}
   }
@@ -2001,14 +2001,14 @@ function QuoteCresimaParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGesti
     <h3>Quote e iscrizioni</h3>
     <p>Cresima {config?.anno_pastorale || annoAttivo}</p>
     <div className="ars-com-sottocard-grid ars-com-quote-sottocard" role="group" aria-label="Gestione economica">
-      {[["quote","Quote annuali","Definisci la quota per ogni anno"],["situazione","Situazione economica degli iscritti","Versamenti, acconti, saldi e quote da pagare"],["rimborsi","Iscrizioni annullate e rimborsi","Restituzioni e ricevute"]].map(([id,titolo,descrizione])=><button key={id} type="button" disabled={Boolean(occupato)} className={`ars-com-sottocard ${sezione===id?"ars-com-sottocard-attiva":""}`} onClick={()=>{setSezione(id);setMessaggio("");}}><strong>{titolo}</strong><span>{descrizione}</span></button>)}
+      {[["quote",Number(config?.durata)>1?"Quote annuali":"Quota del percorso",Number(config?.durata)>1?"Definisci la quota per ogni anno":"Definisci la contribuzione per la Cresima"],["situazione","Situazione economica degli iscritti","Versamenti, acconti, saldi e quote da pagare"],["rimborsi","Iscrizioni annullate e rimborsi","Restituzioni e ricevute"]].map(([id,titolo,descrizione])=><button key={id} type="button" disabled={Boolean(occupato)} className={`ars-com-sottocard ${sezione===id?"ars-com-sottocard-attiva":""}`} onClick={()=>{setSezione(id);setMessaggio("");}}><strong>{titolo}</strong><span>{descrizione}</span></button>)}
     </div>
     {messaggio&&<p role="status" className="ars-com-messaggio-documenti">{messaggio}</p>}
     {caricamento?<p role="status">Caricamento…</p>:errore?<p role="alert" className="ars-com-errore-iscrizioni">{errore}</p>:sezione==="quote"?<>
       <details className="ars-com-istruzioni-quote">
         <summary>? Come utilizzare questa pagina</summary>
         <p>Seleziona la modalità di contribuzione per l’anno pastorale visualizzato.</p>
-        <p>Con «Quota stabilita» puoi definire importi differenti per anno di Catechismo. Con «Offerta libera» ogni iscritto o famiglia sceglie se e quanto contribuire, senza risultare morosa.</p>
+        <p>Con «Quota stabilita» puoi definire {Number(config.durata)>1?"importi differenti per anno di catechismo":"la quota del percorso"}. Con «Offerta libera» ogni iscritto o famiglia sceglie se e quanto contribuire, senza risultare morosa.</p>
         <p>La scelta non cancella i versamenti o le ricevute già registrati.</p>
       </details>
       <fieldset className="ars-com-quota-anno" disabled={Boolean(occupato)}>
@@ -2044,13 +2044,13 @@ function QuoteCresimaParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGesti
         <p className="ars-com-quote-libera">La nuova scelta non è ancora attiva: premi «Salva modalità» per applicarla.</p>}
       {(config.modalita_contribuzione || "quota_stabilita") === "offerta_libera" ?
         <p className="ars-com-quote-libera">Offerta libera attiva: nessuna quota obbligatoria. Gli iscritti e le famiglie potranno decidere autonomamente quanto versare nella sezione «Quote e pagamenti».</p>
-        : Array.from({length:Number(config.durata)||2},(_,i)=>i+1).map(n=>{
-        const precedente=config[`quota_anno_${n}`]; const importo=valoreQuota(n);
+        : Array.from({length:Number(config.durata)||1},(_,i)=>i+1).map(n=>{
+        const precedente=config.quote_per_anno?.[n]; const importo=valoreQuota(n);
         const variazione=precedente!=null&&importo!==null&&Number(precedente)!==importo;
         return <fieldset className="ars-com-quota-anno" key={n} disabled={Boolean(occupato)}>
-          <legend>{n}° anno del percorso</legend>
+          <legend>{Number(config.durata)>1?`${n}° anno del percorso`:"Quota del percorso"}</legend>
           <p>{precedente==null?"Quota da definire":`Quota attuale: ${euroComunione(precedente)}`}</p>
-          <label>Quota annuale (€)<input inputMode="decimal" value={quote[n]??""} onChange={e=>setQuote(p=>({...p,[n]:e.target.value}))} placeholder="Da definire"/></label>
+          <label>{Number(config.durata)>1?"Quota annuale (€)":"Quota (€)"}<input inputMode="decimal" value={quote[n]??""} onChange={e=>setQuote(p=>({...p,[n]:e.target.value}))} placeholder="Da definire"/></label>
           {variazione&&<label>Motivo della variazione (facoltativo)<textarea rows={2} value={motivi[n]||""} onChange={e=>setMotivi(p=>({...p,[n]:e.target.value}))}/></label>}
           <button type="button" className="ars-sac-conferma" disabled={importo===null||(precedente!=null&&Number(precedente)===importo)||Boolean(occupato)} onClick={()=>salvaQuota(n)}>{occupato===`quota:${n}`?"Salvataggio…":"Salva quota"}</button>
         </fieldset>;
@@ -2065,7 +2065,7 @@ function QuoteCresimaParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGesti
           const residuo=Number(r.da_restituire||0), attesa=Number(r.pagamenti_in_attesa||0);
           return <article className="ars-com-rimborso-riga" key={r.iscrizione_id}>
             <h4>{r.nome} {r.cognome}</h4>
-            <p>{r.anno_percorso}° anno · {r.anno_pastorale}{r.genitore?` · Richiedente: ${r.genitore}`:""}</p>
+            <p>{Number(config.durata)>1?`${r.anno_percorso}° anno · `:""}{r.anno_pastorale}{r.genitore?` · Richiedente: ${r.genitore}`:""}</p>
             <p>Versato: <strong>{euroComunione(r.totale_versato)}</strong> · Rimborsato: <strong>{euroComunione(r.totale_rimborsato)}</strong></p>
             {residuo>0?<><strong className="ars-com-rimborso-importo">Da restituire: {euroComunione(residuo)}</strong>
               <label>Modalità di restituzione<select value={metodi[r.iscrizione_id]||"consegna_diretta"} disabled={Boolean(occupato)} onChange={e=>setMetodi(p=>({...p,[r.iscrizione_id]:e.target.value}))}>{METODI_RIMBORSO_COMUNIONE.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>
@@ -3279,11 +3279,16 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
   const tabellaImpostazioni = modalitaCresima ? "ars_cresima_impostazioni" : "ars_comunione_impostazioni";
   const ambitoFirme = modalitaCresima ? "cresima" : "prima_comunione";
   const nomeSacramento = modalitaCresima ? "Cresima" : "Prima Comunione";
-  const sezioni = modalitaCresima ? sezioniCresima : sezioniComunione;
+
   const [sezione, setSezione] = useState(null);
   const [annoGestioneEconomica, setAnnoGestioneEconomica] = useState(null);
   const [ripresaSituazioneEconomica, setRipresaSituazioneEconomica] = useState(false);
-  const [impostazioni, setImpostazioni] = useState(impostazioniIniziali);
+  const [impostazioni, setImpostazioni] = useState(() => modalitaCresima ? {...impostazioniIniziali,durata:"1",date:{1:{apertura:"",chiusura:""}}} : impostazioniIniziali);
+  const durataNumero = Number(impostazioni.durata);
+  const durataValida = Number.isInteger(durataNumero) && durataNumero >= 1 && durataNumero <= 32767;
+  const anniCresima = modalitaCresima && durataValida ? Array.from({length:durataNumero},(_,i)=>i+1) : [];
+  const pluriennale = modalitaCresima && durataNumero > 1;
+  const sezioni = modalitaCresima ? sezioniCresima.map(s=>s.id==="iscrizioni"&&!pluriennale?{...s,nome:"Iscrizioni",descrizione:"Nuove iscrizioni e prosecuzione del cammino di fede"}:s.id==="quote"&&!pluriennale?{...s,descrizione:"Quota del percorso, iscritti e rimborsi"}:s) : sezioniComunione;
   // Orari per anno pastorale e anno di percorso: i gruppi si formano nella card 05.
   const [modalitaFirme, setModalitaFirme] = useState("cartacea");
   const [modalitaFirmeSalva, setModalitaFirmeSalva] = useState(false);
@@ -3354,7 +3359,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     setModifica(true);
     setAnteprima(false);
     setOrariCatechismo({});
-    setImpostazioni({ ...impostazioniIniziali, date: { 1: { apertura: "", chiusura: "" }, 2: { apertura: "", chiusura: "" }, 3: { apertura: "", chiusura: "" } } });
+    setImpostazioni(modalitaCresima ? {...impostazioniIniziali,durata:"1",date:{1:{apertura:"",chiusura:""}}} : { ...impostazioniIniziali, date: { 1: { apertura: "", chiusura: "" }, 2: { apertura: "", chiusura: "" }, 3: { apertura: "", chiusura: "" } } });
     privacyModificaRichiesta.current = false;
     privacyPubblicata.current = { testo: "", versione: "" };
     setPrivacyTesto("");
@@ -3382,7 +3387,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
         setImpostazioni({ anno: data.anno_pastorale, durata: String(data.durata),
           informazioni: data.informazioni || "",
           certificatoBattesimoInternoObbligatorio: data.certificato_battesimo_interno_obbligatorio === true,
-          date: { 1: { apertura: "", chiusura: "", ...(data.date_iscrizioni?.[1] || {}) },
+          date: modalitaCresima ? (data.date_iscrizioni || {}) : { 1: { apertura: "", chiusura: "", ...(data.date_iscrizioni?.[1] || {}) },
             2: { apertura: "", chiusura: "", ...(data.date_iscrizioni?.[2] || {}) },
             3: { apertura: "", chiusura: "", ...(data.date_iscrizioni?.[3] || {}) } } });
         setSalvato(true);
@@ -3509,8 +3514,9 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     if (!/^\d{4}\/\d{4}$/.test(impostazioni.anno)) return "Inserisci l'anno pastorale nel formato 2026/2027.";
     const [inizio, fine] = impostazioni.anno.split("/").map(Number);
     if (fine !== inizio + 1) return "L'anno pastorale deve comprendere due anni consecutivi.";
+    if (modalitaCresima && !durataValida) return "Inserisci una durata intera positiva (massimo tecnico 32767).";
     for (let anno = 1; anno <= Number(impostazioni.durata); anno++) {
-      const { apertura, chiusura } = impostazioni.date[anno];
+      const { apertura, chiusura } = impostazioni.date[anno] || {};
       if (apertura && chiusura && chiusura < apertura) return `Per il ${anno}° anno la chiusura precede l'apertura.`;
       const orari = orariAnno(anno);
       if (orari.stato === "definiti") {
@@ -3538,7 +3544,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
       parrocchia_id: parrocchiaId,
       anno_pastorale: impostazioni.anno,
       durata: Number(impostazioni.durata),
-      date_iscrizioni: impostazioni.date,
+      date_iscrizioni: modalitaCresima ? Object.fromEntries(anniCresima.map(n=>[n,{apertura:"",chiusura:"",...impostazioni.date[n]}])) : impostazioni.date,
       informazioni: impostazioni.informazioni,
       certificato_battesimo_interno_obbligatorio: impostazioni.certificatoBattesimoInternoObbligatorio,
       orari_catechismo: orariCatechismo,
@@ -3546,7 +3552,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
       // L'inizio di un nuovo anno pastorale non eredita automaticamente la
       // modalita' e le quote dell'anno precedente.
       ...(nuovoAnno ? {modalita_contribuzione:"quota_stabilita",
-        quota_anno_1:null,quota_anno_2:null,quota_anno_3:null} : {}),
+        quota_anno_1:null,quota_anno_2:null,quota_anno_3:null,...(modalitaCresima?{quote_per_anno:{}}:{})} : {}),
     }, { onConflict: "parrocchia_id" });
     setOperazione(false);
     if (error) { setMessaggio("Salvataggio non riuscito: " + error.message); return; }
@@ -3763,6 +3769,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
         <section className="ars-sac-pannello">
           <h3>Impostazioni anno catechistico</h3>
           <p>Definisci l'anno pastorale, le iscrizioni e gli eventuali giorni e orari del Catechismo.</p>
+          {modalitaCresima && <details className="ars-com-istruzioni-quote"><summary>? Come utilizzare questa pagina</summary><h4>Durata del percorso catechistico</h4><p>Indica il numero di anni previsto per il percorso di preparazione al Sacramento della Cresima, secondo le disposizioni ecclesiastiche applicabili alla tua parrocchia.</p><p>Ars Liturgica è predisposta anche per la gestione di percorsi catechistici di durata superiore a un anno.</p><p>Qualora fosse necessario adottare un percorso pluriennale, sarà sufficiente indicare il numero di anni desiderato. Il sistema attiverà automaticamente tutte le funzionalità relative agli anni successivi, comprese le procedure di rinnovo delle iscrizioni, la gestione delle quote, dei gruppi, dei calendari e dei registri delle presenze.</p><p>Impostando la durata di un solo anno, tali funzionalità non saranno attivate né visualizzate.</p><p role="status">Nota di sviluppo: le procedure di iscrizione, rinnovo e gestione dei gruppi sono ancora in preparazione.</p></details>}
           <form className="ars-sac-form" onSubmit={salvaImpostazioni}>
             <>
             <label>Anno pastorale
@@ -3770,21 +3777,21 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
                 onChange={(e) => aggiorna("anno", e.target.value)} disabled={!modifica || caricamento || operazione} required />
             </label>
             <label>Durata del percorso
-              <select value={impostazioni.durata} onChange={(e) => aggiorna("durata", e.target.value)} disabled={!modifica || caricamento || operazione}>
+              {modalitaCresima ? <input type="number" min="1" max="32767" step="1" required value={impostazioni.durata} onChange={e=>aggiorna("durata",e.target.value)} disabled={!modifica || caricamento || operazione}/> : <select value={impostazioni.durata} onChange={(e) => aggiorna("durata", e.target.value)} disabled={!modifica || caricamento || operazione}>
                 <option value="2">2 anni</option>
                 <option value="3">3 anni</option>
-              </select>
+              </select>}
             </label>
-            {[1, 2, 3].map((anno) => (
+            {(modalitaCresima?anniCresima:[1, 2, 3]).map((anno) => (
               <fieldset className={`ars-sac-anno ${anno > Number(impostazioni.durata) ? "ars-sac-anno-non-previsto" : ""}`} key={anno} disabled={!modifica || caricamento || operazione || anno > Number(impostazioni.durata)}>
-                <legend>{anno}° anno {anno > Number(impostazioni.durata) ? "(non previsto)" : ""}</legend>
+                <legend>{modalitaCresima&&!pluriennale?"Periodo di iscrizione":`${anno}° anno ${anno > Number(impostazioni.durata) ? "(non previsto)" : ""}`}</legend>
                 <div className="ars-sac-date">
                   <label>Apertura iscrizioni
-                    <input type="date" value={impostazioni.date[anno].apertura}
+                    <input type="date" value={(impostazioni.date[anno]?.apertura || "")}
                       onChange={(e) => aggiornaData(anno, "apertura", e.target.value)} />
                   </label>
                   <label>Chiusura iscrizioni
-                    <input type="date" value={impostazioni.date[anno].chiusura}
+                    <input type="date" value={(impostazioni.date[anno]?.chiusura || "")}
                       onChange={(e) => aggiornaData(anno, "chiusura", e.target.value)} />
                   </label>
                 </div>
@@ -3793,11 +3800,11 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
             <fieldset className="ars-sac-anno ars-sac-orari-sezione" disabled={!modifica || caricamento || operazione}>
               <legend>Giorni e orari del Catechismo</legend>
               <p className="ars-sac-orari-intro">Puoi indicare gli orari già stabiliti, oppure comunicarli alle famiglie in seguito. I gruppi e le assegnazioni saranno organizzati nella card «Gruppi di catechismo e chat».</p>
-              {[1, 2, 3].filter((anno) => anno <= Number(impostazioni.durata)).map((anno) => {
+              {(modalitaCresima?anniCresima:[1, 2, 3].filter((anno) => anno <= Number(impostazioni.durata))).map((anno) => {
                 const configOrari = orariAnno(anno);
                 const definiti = configOrari.stato === "definiti";
                 return <div className="ars-sac-orari-anno" key={anno}>
-                  <h4>{anno}° anno</h4>
+                  {(!modalitaCresima||pluriennale)&&<h4>{anno}° anno</h4>}
                   <label className="ars-sac-orari-stato">Disponibilità degli orari
                     <select value={definiti ? "definiti" : "da_definire"}
                       onChange={(e) => cambiaStatoOrari(anno, e.target.value)}>
@@ -3866,19 +3873,19 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
               <h2>Anno catechistico {impostazioni.anno}</h2>
               <div className="ars-sac-volantino-linea" />
               <h3>Iscrizioni al catechismo</h3>
-              {[1, 2, 3].filter((anno) => anno <= Number(impostazioni.durata)).map((anno) => (
+              {(modalitaCresima?anniCresima:[1, 2, 3].filter((anno) => anno <= Number(impostazioni.durata))).map((anno) => (
                 <div className="ars-sac-volantino-anno" key={anno}>
-                  <strong>{anno}° anno</strong>
-                  <span>Apertura: {formattaData(impostazioni.date[anno].apertura)}</span>
-                  <span>Chiusura: {formattaData(impostazioni.date[anno].chiusura)}</span>
+                  {(!modalitaCresima||pluriennale)&&<strong>{anno}° anno</strong>}
+                  <span>Apertura: {formattaData((impostazioni.date[anno]?.apertura || ""))}</span>
+                  <span>Chiusura: {formattaData((impostazioni.date[anno]?.chiusura || ""))}</span>
                 </div>
               ))}
               <div className="ars-sac-volantino-info">
                 <h3>Giorni e orari del Catechismo</h3>
-                {[1, 2, 3].filter((anno) => anno <= Number(impostazioni.durata)).map((anno) => {
+                {(modalitaCresima?anniCresima:[1, 2, 3].filter((anno) => anno <= Number(impostazioni.durata))).map((anno) => {
                   const configOrari = orariAnno(anno);
                   const fasce = configOrari.stato === "definiti" ? (configOrari.fasce || []) : [];
-                  return <p key={anno}><strong>{anno}° anno:</strong> {fasce.length
+                  return <p key={anno}>{(!modalitaCresima||pluriennale)&&<strong>{anno}° anno:</strong>} {fasce.length
                     ? fasce.map((f) => `${f.giorno}, ${f.inizio}–${f.fine}`).join("; ")
                     : "Giorni e orari saranno comunicati dalla Parrocchia."}</p>;
                 })}
