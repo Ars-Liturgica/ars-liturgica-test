@@ -10,8 +10,7 @@ const CARDS = [
  ['▤','Preparazione','Confessioni, prove, ritiri e incontri con le famiglie'],
  ['✝','Organizzazione liturgica','Letture, preghiere, canti e offertorio'],
  ['♧','Indicazioni alle famiglie','Informazioni e disposizioni'],
- ['▧','Elenchi e attestati','Documenti e stampe'],
- ['✓','Conclusione del percorso','Registrazione del sacramento e archivio']
+ ['▧','Elenchi e attestati','Documenti e stampe']
 ];
 const stati={bozza:'Bozza',pubblicata:'Pubblicata',annullata:'Annullata',conclusa:'Conclusa'};
 const dataLocale=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -62,7 +61,7 @@ export default function VersoPrimaComunione({parrocchiaId,annoPastorale,utenteId
  const bloccato=busy||carica;
  const cambia=(k,v)=>setForm(f=>({...f,[k]:v}));
  return <section className="ars-vpc"><style>{CSS}</style>
- {pagina===null?<><div className="vpc-hero"><span aria-hidden="true">✝</span><h2>Verso la Prima Comunione</h2><p>Preparazione, organizzazione e celebrazione del sacramento</p></div><div className="vpc-cards">{CARDS.map(([icona,titolo,sotto],i)=><button type="button" className="vpc-card" key={titolo} onClick={()=>{setPagina(i);setMessaggio('');setErrore('');}}><span className="vpc-icon" aria-hidden="true">{icona}</span><strong>{titolo}</strong><span>{sotto}</span><span className="vpc-arrow" aria-hidden="true">›</span>{i>4&&<small>In preparazione</small>}</button>)}</div></>:<>
+ {pagina===null?<><div className="vpc-hero"><span aria-hidden="true">✝</span><h2>Verso la Prima Comunione</h2><p>Preparazione, organizzazione e celebrazione del sacramento</p></div><div className="vpc-cards">{CARDS.map(([icona,titolo,sotto],i)=><button type="button" className="vpc-card" key={titolo} onClick={()=>{setPagina(i);setMessaggio('');setErrore('');}}><span className="vpc-icon" aria-hidden="true">{icona}</span><strong>{titolo}</strong><span>{sotto}</span><span className="vpc-arrow" aria-hidden="true">›</span></button>)}</div></>:<>
  <header className="vpc-head"><button type="button" disabled={busy} onClick={torna}>‹ Indietro</button><div><h3>{CARDS[pagina][1]}</h3><p>{CARDS[pagina][2]}</p></div></header>
  {pagina===1?<PreparazionePrimaComunione key={chiave} parrocchiaId={parrocchiaId} utenteId={utenteId} solaLettura={solaLettura}/>:pagina===2?<OrganizzazioneLiturgica key={chiave} parrocchiaId={parrocchiaId} utenteId={utenteId} solaLettura={solaLettura} nomeParrocchia={nomeParrocchia}/>:pagina===3?<IndicazioniFamiglie key={chiave} parrocchiaId={parrocchiaId} utenteId={utenteId} solaLettura={solaLettura}/>:pagina===4?<ElenchiAttestati key={chiave} parrocchiaId={parrocchiaId} utenteId={utenteId} solaLettura={solaLettura}/>:pagina!==0?<p className="vpc-panel">Questa sezione sarà disponibile al completamento dello sviluppo.</p>:<>
  <div className="vpc-toolbar"><strong>Anno pastorale {anno||annoPastorale||''}</strong>{!solaLettura&&<button type="button" className="vpc-primary" disabled={bloccato||!puoCreare||!!errore} onClick={()=>{setForm(nuovo());setAperta(null);setSelezionati([]);setMessaggio('');}}>+ Nuova celebrazione</button>}</div>
