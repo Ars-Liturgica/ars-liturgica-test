@@ -2891,8 +2891,18 @@ function ChatGruppoComunione({ gruppo, parrocchiaId, indietro }) {
   </section>;
 }
 
-export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "", parrocchiaId, onGestisciPagamentiComunione, gestioneCondivisa = false }) {
-  const [scelto, setScelto] = useState(gestioneCondivisa ? "comunione" : null);
+const sezioniCresima = sezioniComunione.map(s => ({ ...s,
+  ...(s.id === "celebrazioni" ? {nome:"Verso la Cresima"} : {}),
+  ...(s.id === "registro" ? {nome:"Registro delle Cresime",descrizione:"Consultazione, archivio e stampa delle Cresime"} : {}),
+  ...(s.id === "iscrizioni" ? {descrizione:"Nuove iscrizioni, rinnovi e prosecuzione del cammino di fede"} : {})
+}));
+
+export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "", parrocchiaId, onGestisciPagamentiComunione, gestioneCondivisa = false, modalitaCresima = false }) {
+  const [scelto, setScelto] = useState(modalitaCresima ? "cresima" : gestioneCondivisa ? "comunione" : null);
+  const tabellaImpostazioni = modalitaCresima ? "ars_cresima_impostazioni" : "ars_comunione_impostazioni";
+  const ambitoFirme = modalitaCresima ? "cresima" : "prima_comunione";
+  const nomeSacramento = modalitaCresima ? "Cresima" : "Prima Comunione";
+  const sezioni = modalitaCresima ? sezioniCresima : sezioniComunione;
   const [sezione, setSezione] = useState(null);
   const [annoGestioneEconomica, setAnnoGestioneEconomica] = useState(null);
   const [ripresaSituazioneEconomica, setRipresaSituazioneEconomica] = useState(false);
@@ -2982,7 +2992,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     if (!parrocchiaId) return;
     async function carica() {
       setCaricamento(true);
-      const { data, error } = await supabase.from("ars_comunione_impostazioni")
+      const { data, error } = await supabase.from(tabellaImpostazioni)
         .select("anno_pastorale, durata, date_iscrizioni, informazioni, orari_catechismo, certificato_battesimo_interno_obbligatorio, informativa_privacy_testo, informativa_privacy_versione")
         .eq("parrocchia_id", parrocchiaId).maybeSingle();
       if (!attivo) return;
@@ -3028,7 +3038,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     if (!parrocchiaId) return undefined;
     (async () => {
       const {data,error} = await supabase.rpc("ars_firme_leggi_modalita", {
-        p_parrocchia_id:parrocchiaId,p_ambito:"prima_comunione",
+        p_parrocchia_id:parrocchiaId,p_ambito:ambitoFirme,
       });
       if (!attivo) return;
       if (error) setModalitaFirmeMessaggio("Impostazioni della firma non disponibili: " + error.message);
@@ -3041,20 +3051,20 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     if (modalitaFirmeSalva || !parrocchiaId) return;
     setModalitaFirmeSalva(true); setModalitaFirmeMessaggio("");
     const {data,error} = await supabase.rpc("ars_firme_imposta_modalita", {
-      p_parrocchia_id:parrocchiaId,p_ambito:"prima_comunione",p_modalita:modalitaFirme,
+      p_parrocchia_id:parrocchiaId,p_ambito:ambitoFirme,p_modalita:modalitaFirme,
     });
     setModalitaFirmeSalva(false);
     setModalitaFirmeMessaggio(error || !data?.ok
       ? "Modalità non salvata: " + (error?.message || "riprova")
-      : "Modalità di conferma salvata per la Prima Comunione.");
+      : `Modalità di conferma salvata per la ${nomeSacramento}.`);
   }
 
   const sacramento = sacramenti.find((s) => s.id === scelto);
-  const sezioneAttiva = sezioniComunione.find((s) => s.id === sezione);
+  const sezioneAttiva = sezioni.find((s) => s.id === sezione);
 
   function indietro() {
     if (sezione) { setSezione(null); setMessaggio(""); setRipresaSituazioneEconomica(false); }
-    else if (gestioneCondivisa) tornaDashboard?.();
+    else if (modalitaCresima || gestioneCondivisa) tornaDashboard?.();
     else if (sacramento) setScelto(null);
     else tornaDashboard?.();
   }
@@ -3147,7 +3157,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     const nuovoAnno = Boolean(annoConfiguratoPrecedente.current &&
       annoConfiguratoPrecedente.current !== impostazioni.anno);
     setOperazione(true);
-    const { error } = await supabase.from("ars_comunione_impostazioni").upsert({
+    const { error } = await supabase.from(tabellaImpostazioni).upsert({
       parrocchia_id: parrocchiaId,
       anno_pastorale: impostazioni.anno,
       durata: Number(impostazioni.durata),
@@ -3176,7 +3186,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     privacyModificaRichiesta.current = true;
     setPrivacyScelta(tipo);
     setPrivacyTesto(tipo === "modello"
-      ? modelloPrivacyComunione(parrocchiaPrivacy, nomeParrocchia, impostazioni.anno)
+      ? (modalitaCresima ? modelloPrivacyComunione(parrocchiaPrivacy, nomeParrocchia, impostazioni.anno).replaceAll("Prima Comunione", "Cresima").replace("della famiglia e del minore", "del cresimando e, se minorenne, della famiglia").replace("Firma del genitore o tutore:", "Firma del cresimando adulto o del genitore/tutore:") : modelloPrivacyComunione(parrocchiaPrivacy, nomeParrocchia, impostazioni.anno))
       : "");
     setPrivacyModifica(true);
     setPrivacyAnteprima(false);
@@ -3228,7 +3238,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     setPrivacyOperazione(true);
     setPrivacyMessaggio("");
     // Controllo versione: evita di sovrascrivere una revisione pubblicata altrove.
-    let query = supabase.from("ars_comunione_impostazioni")
+    let query = supabase.from(tabellaImpostazioni)
       .update({ informativa_privacy_testo: testo,
                 informativa_privacy_versione: versione,
                 aggiornato_il: new Date().toISOString() })
@@ -3286,6 +3296,8 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     return `${giorno}/${mese}/${anno}`;
   }
 
+  if (!modalitaCresima && scelto === "cresima") return <SacramentiParroco key={`cresima:${parrocchiaId}`} modalitaCresima parrocchiaId={parrocchiaId} nomeParrocchia={nomeParrocchia} tornaDashboard={() => {setScelto(null);setSezione(null);}} />;
+
   if (annoGestioneEconomica) return <GestioneEconomicaComunione
     key={`${parrocchiaId}:${annoGestioneEconomica}`} parrocchiaId={parrocchiaId}
     nomeParrocchia={nomeParrocchia} anno={annoGestioneEconomica}
@@ -3331,7 +3343,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
         </div>
       )}
       <button type="button" className="ars-sac-indietro" onClick={indietro}>
-        ← {sezione ? "Prima Comunione" : gestioneCondivisa ? "Torna alla Prima Comunione" : sacramento ? "Tutti i Sacramenti" : "Torna alla dashboard"}
+        ← {sezione ? nomeSacramento : gestioneCondivisa ? "Torna alla Prima Comunione" : sacramento ? "Tutti i Sacramenti" : "Torna alla dashboard"}
       </button>
       <header className="ars-sac-header">
         <h2>{sacramento ? sacramento.nome : "Sacramenti"}</h2>
@@ -3348,25 +3360,28 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
             </button>
           ))}
         </div>
-      ) : sacramento.id !== "comunione" ? (
+      ) : sacramento.id !== "comunione" && !modalitaCresima ? (
         <section className="ars-sac-dettaglio">
           <span className="ars-sac-simbolo ars-sac-simbolo-grande" aria-hidden="true"><Simbolo tipo={sacramento.id} /></span>
           <h3>{sacramento.nome}</h3>
           <p>La gestione di questo Sacramento sarà disponibile prossimamente.</p>
         </section>
       ) : !sezioneAttiva ? (
+        <>
+        {modalitaCresima && <section className="ars-sac-dettaglio" style={{background:"#fffaf0",border:"1px solid #d7c39e",borderRadius:16,padding:24,marginBottom:16,textAlign:"center"}}><span className="ars-sac-simbolo"><Simbolo tipo="cresima" /></span><h3>Il Sacramento della Cresima</h3><h4>Prosecuzione del cammino di fede</h4><p>La Cresima è una nuova tappa del cammino cristiano, vissuta nella forza dello Spirito Santo e nella comunione con la Chiesa.</p></section>}
         <div className="ars-sac-griglia ars-sac-griglia-sezioni">
-          {sezioniComunione.map((s, i) => (
+          {sezioni.map((s, i) => (
             <button type="button" key={s.id} className="ars-sac-card ars-sac-card-sezione"
-              onClick={() => { setSezione(s.id); setMessaggio(""); }}>
+              disabled={modalitaCresima && s.id !== "impostazioni"} onClick={() => { setSezione(s.id); setMessaggio(""); }}>
               <span className="ars-sac-numero">{String(i + 1).padStart(2, "0")}</span>
-              {s.id === "registro" && <img src="/registro-prime-comunioni.webp" alt="" style={{width:100,maxWidth:"100%",height:132,objectFit:"contain",borderRadius:5}} />}
+              {!modalitaCresima && s.id === "registro" && <img src="/registro-prime-comunioni.webp" alt="" style={{width:100,maxWidth:"100%",height:132,objectFit:"contain",borderRadius:5}} />}
               <strong>{s.nome}</strong>
               <span className="ars-sac-descrizione">{s.descrizione}</span>
               {s.id === "impostazioni" && <span className="ars-sac-etichetta">Prima fase</span>}
+              {modalitaCresima && s.id !== "impostazioni" && <span className="ars-sac-etichetta">In preparazione</span>}
             </button>
           ))}
-        </div>
+        </div></>
       ) : sezione === "impostazioni" ? (
         <section className="ars-sac-pannello">
           <h3>Impostazioni anno catechistico</h3>
@@ -3442,11 +3457,11 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
             </fieldset>
             <fieldset className="ars-sac-anno" disabled={!modifica || caricamento || operazione}>
               <legend>Certificato di Battesimo</legend>
-              <p>Se il bambino è stato battezzato in un'altra parrocchia, il certificato è sempre richiesto.</p>
+              <p>Se {modalitaCresima ? "il cresimando" : "il bambino"} è stato battezzato in un'altra parrocchia, il certificato è sempre richiesto.</p>
               <label className="ars-com-segreteria-spunta">
                 <input type="checkbox" checked={impostazioni.certificatoBattesimoInternoObbligatorio}
                   onChange={e => aggiorna("certificatoBattesimoInternoObbligatorio", e.target.checked)} />
-                <span>Richiedi il certificato anche ai bambini battezzati in questa parrocchia.</span>
+                <span>Richiedi il certificato anche ai {modalitaCresima ? "cresimandi" : "bambini"} battezzati in questa parrocchia.</span>
               </label>
               <p>Se non selezioni questa opzione, il certificato interno non è necessario.</p>
             </fieldset>
@@ -3469,8 +3484,8 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
           <div className={`ars-sac-volantino ${anteprima ? "" : "ars-sac-volantino-nascosto"}`} aria-label="Volantino per le famiglie">
             <div className="ars-sac-volantino-interno">
               <div className="ars-sac-volantino-parrocchia">{nomeParrocchia ? `Parrocchia ${nomeParrocchia.replace(/^parrocchia\s+/i, "")}` : "Parrocchia"}</div>
-              <div className="ars-sac-volantino-simbolo"><Simbolo tipo="comunione" /></div>
-              <h1>Prima Comunione</h1>
+              <div className="ars-sac-volantino-simbolo"><Simbolo tipo={modalitaCresima ? "cresima" : "comunione"} /></div>
+              <h1>{nomeSacramento}</h1>
               <h2>Anno catechistico {impostazioni.anno}</h2>
               <div className="ars-sac-volantino-linea" />
               <h3>Iscrizioni al catechismo</h3>
@@ -3499,14 +3514,14 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
             </div>
           </div>
 
-          <div className="ars-sac-privacy-pannello" aria-label="Modalità di firma Prima Comunione">
+          <div className="ars-sac-privacy-pannello" aria-label={`Modalità di firma ${nomeSacramento}`}>
             <h3>Firma e conferma della domanda</h3>
-            <p>Scegli come i genitori possono sottoscrivere la domanda. La segreteria usa sempre la firma cartacea quando il genitore non ha un account.</p>
+            <p>{modalitaCresima ? "Scegli come il cresimando adulto o il genitore/tutore può sottoscrivere la domanda. Senza account si usa la firma cartacea." : "Scegli come i genitori possono sottoscrivere la domanda. La segreteria usa sempre la firma cartacea quando il genitore non ha un account."}</p>
             <div className="ars-com-scelta-firma" role="radiogroup" aria-label="Modalità di conferma consentita">
               {[
-                {id:"app",titolo:"Conferma nell'app",nota:"Il genitore legge e conferma la domanda direttamente online."},
-                {id:"cartacea",titolo:"Firma su carta",nota:"Il genitore stampa e firma la domanda."},
-                {id:"entrambe",titolo:"Entrambe le modalità",nota:"Il genitore sceglie come confermare la domanda."},
+                {id:"app",titolo:"Conferma nell'app",nota:modalitaCresima ? "Il richiedente legge e conferma la domanda online." : "Il genitore legge e conferma la domanda direttamente online."},
+                {id:"cartacea",titolo:"Firma su carta",nota:modalitaCresima ? "Il richiedente stampa e firma la domanda." : "Il genitore stampa e firma la domanda."},
+                {id:"entrambe",titolo:"Entrambe le modalità",nota:modalitaCresima ? "Il richiedente sceglie come confermare la domanda." : "Il genitore sceglie come confermare la domanda."},
               ].map(opzione => <label key={opzione.id}
                 className={`ars-com-firma-opzione ${modalitaFirme === opzione.id ? "ars-com-firma-opzione-attiva" : ""}`}>
                 <input type="radio" name="modalita-firma-parroco" value={opzione.id}
@@ -3519,11 +3534,11 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
               className="ars-sac-conferma" disabled={modalitaFirmeSalva}
               onClick={salvaModalitaFirme}>{modalitaFirmeSalva ? "Salvataggio…" : "Salva modalità di firma"}</button></div>
             {modalitaFirmeMessaggio && <p role="status" className="ars-sac-privacy-stato">{modalitaFirmeMessaggio}</p>}
-            <p className="ars-sac-privacy-nota">La conferma nell'app permette al genitore di sottoscrivere la domanda di iscrizione,
+            <p className="ars-sac-privacy-nota">La conferma nell'app permette {modalitaCresima ? "al richiedente" : "al genitore"} di sottoscrivere la domanda di iscrizione,
               dichiarando di averne letto e accettato il contenuto. Il sistema registra la conferma e la conserva insieme alla domanda.</p>
           </div>
 
-          <div className="ars-sac-privacy-pannello" aria-label="Informativa privacy Prima Comunione">
+          <div className="ars-sac-privacy-pannello" aria-label={`Informativa privacy ${nomeSacramento}`}>
             <h3>Informativa privacy per le iscrizioni</h3>
             <p>Scegli come preparare l'informativa della tua parrocchia:</p>
             <div className="ars-sac-privacy-scelte" role="group" aria-label="Come preparare l'informativa">
@@ -3585,6 +3600,8 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
             </div>}
           </div>
         </section>
+      ) : modalitaCresima ? (
+        <section className="ars-sac-dettaglio"><p>Questa funzione della Cresima è in preparazione.</p></section>
       ) : sezione === "catechisti" ? (
         <CatechistiComunioneParroco key={[parrocchiaId, impostazioni.anno].join("-")}
           parrocchiaId={parrocchiaId} annoPastorale={impostazioni.anno} gestioneCondivisa={gestioneCondivisa} />
