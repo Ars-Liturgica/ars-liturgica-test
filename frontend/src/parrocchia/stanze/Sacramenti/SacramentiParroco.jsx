@@ -1732,6 +1732,383 @@ function RicevutaRimborsoComunione({riga,documenti}) {
 }
 
 
+function SituazioneEconomicaCresima({ parrocchiaId, anno, nomeParrocchia, onGestisciPagamenti, tornaDashboard }) {
+  const [riepilogo, setRiepilogo] = useState(null);
+  const [caricamento, setCaricamento] = useState(true);
+  const [errore, setErrore] = useState("");
+  const [erroreStampa, setErroreStampa] = useState("");
+  const [tentativo, setTentativo] = useState(0);
+  useEffect(() => {
+    let vivo = true;
+    setRiepilogo(null); setCaricamento(true); setErrore(""); setErroreStampa("");
+    (async () => {
+      try {
+        if (!parrocchiaId || !anno) throw new Error("Anno catechistico o parrocchia non disponibile.");
+        const {data, error} = await supabase.rpc("ars_cresima_situazione_economica", {
+          p_parrocchia_id: parrocchiaId, p_anno_pastorale: anno,
+        });
+        if (error) throw error;
+        if (!data || !Array.isArray(data.iscritti) || data.numero_iscritti == null || data.totale_incassato == null)
+          throw new Error("Riepilogo economico non disponibile.");
+        if (vivo) setRiepilogo(data);
+      } catch (err) {
+        if (vivo) setErrore(err?.message || "Impossibile caricare la situazione economica.");
+      } finally { if (vivo) setCaricamento(false); }
+    })();
+    return () => {vivo = false;};
+  }, [parrocchiaId, anno, tentativo]);
+
+  const nomeIscritto = r => [r.nome, r.cognome].filter(Boolean).join(" ");
+  // La RPC comunica la modalità per anno pastorale nel riepilogo, non per ogni iscritto.
+  const offertaLibera = riepilogo?.modalita_contribuzione === "offerta_libera";
+  const quotaIscritto = r => offertaLibera ? "Offerta libera" : r.esente ? "Esente" : r.quota == null ? "Da definire" : euroComunione(r.quota);
+  const residuoIscritto = r => offertaLibera ? "Non previsto" : r.residuo == null ? "—" : euroComunione(r.residuo);
+  const iscritti = riepilogo?.iscritti || [];
+
+  function stampaElenco() {
+    if (!riepilogo || caricamento) return;
+    setErroreStampa("");
+    // Finestra di stampa isolata: nessuna informazione personale nell'URL,
+    // intestazione comune con dati escapati, righe create con textContent, nessuna scrittura contabile.
+    let finestra;
+    try {
+      finestra = window.open("about:blank", "_blank");
+      if (!finestra) throw new Error("Il browser ha bloccato la stampa. Consenti le finestre per questo sito e riprova.");
+      finestra.opener = null;
+      const doc = finestra.document;
+      doc.title = `Situazione economica Cresima ${anno}`;
+      doc.documentElement.lang = "it";
+      const crea = (tag, testo, parent, classe) => {
+        const nodo = doc.createElement(tag);
+        if (testo != null) nodo.textContent = String(testo);
+        if (classe) nodo.className = classe;
+        parent.appendChild(nodo);
+        return nodo;
+      };
+      const stile = crea("style", null, doc.head);
+      stile.textContent = `${STILI_INTESTAZIONE_STAMPA_ARS}@page{size:A4 portrait;margin:15mm}body{margin:24px;color:#222;font:10.5pt/1.35 Arial,sans-serif}h1{font:700 17pt Georgia,serif;text-align:center;margin:0 0 9px}h2{font:700 13pt Georgia,serif;text-align:center;margin:0 0 9px}p{margin:5px 0}table{border-collapse:collapse;width:100%;margin-top:14px}th,td{padding:5px 7px;border-bottom:1px solid #bbb;text-align:left;vertical-align:top}th{border-top:1px solid #888;background:#f2f2f2;font-weight:700}th:not(:first-child),td:not(:first-child){text-align:right;white-space:nowrap}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}button{margin:18px 0;padding:8px 14px;cursor:pointer}@media print{body{margin:0}button{display:none}}`;
+      const corpo = doc.body;
+      corpo.replaceChildren();
+      corpo.insertAdjacentHTML("afterbegin", intestazioneStampaArs(nomeParrocchia));
+      crea("h1", `Cresima ${anno} – Situazione economica degli iscritti`, corpo);
+      crea("p", `Elenco al ${mostraDataComunione(new Date().toISOString(), true)}`, corpo);
+      crea("p", `Numero iscritti: ${riepilogo.numero_iscritti}   ·   ${riepilogo.modalita_contribuzione === "offerta_libera" ? "Offerte incassate" : "Totale quote incassate"}: ${euroComunione(riepilogo.totale_incassato)}`, corpo);
+      const tabella = crea("table", null, corpo);
+      const testa = crea("tr", null, crea("thead", null, tabella));
+      ["Nome e cognome", offertaLibera ? "Contributo" : "Quota", "Versato", offertaLibera ? "Obbligo residuo" : "Residuo"].forEach(t => crea("th", t, testa));
+      const righe = crea("tbody", null, tabella);
+      iscritti.forEach(r => {
+        const tr = crea("tr", null, righe);
+        [nomeIscritto(r), quotaIscritto(r), euroComunione(r.versato), residuoIscritto(r)].forEach(t => crea("td", t, tr));
+      });
+      if (!iscritti.length) crea("p", "Nessun iscritto per questo anno catechistico.", corpo);
+      const pulsante = crea("button", "Stampa elenco", corpo);
+      pulsante.addEventListener("click", () => finestra.print());
+      finestra.focus();
+      finestra.print();
+    } catch (err) {
+      setErroreStampa(err?.message || "Non è stato possibile avviare la stampa.");
+    }
+  }
+
+  return <section className="ars-com-situazione-economica">
+    <h4>Situazione economica degli iscritti</h4>
+    <details className="ars-com-istruzioni-quote">
+      <summary>? Come utilizzare questa pagina</summary>
+      <p>Consulta i contributi registrati per ogni iscritto e per l'anno pastorale indicato.</p>
+      <p>Con «Quota stabilita» leggi quota, versato e residuo. Con «Offerta libera» non esistono importi obbligatori né morosità.</p>
+      <p>«Stampa elenco» prepara una copia per la parrocchia.</p>
+    </details>
+    {caricamento ? <p role="status">Caricamento situazione economica…</p> : errore ? <>
+      <p className="ars-com-errore-iscrizioni" role="alert">{errore}</p>
+      <button type="button" className="ars-sac-stampa" onClick={() => setTentativo(n => n + 1)}>Riprova</button>
+    </> : riepilogo && <>
+      <div className="ars-com-economica-indicatori">
+        <div><span>Numero iscritti</span><strong>{riepilogo.numero_iscritti}</strong></div>
+        <div><span>{riepilogo.modalita_contribuzione === "offerta_libera" ? "Offerte incassate" : "Totale quote incassate"}</span><strong className="ars-com-stato-ok">{euroComunione(riepilogo.totale_incassato)}</strong></div>
+      </div>
+      <div className="ars-com-economica-testa-elenco">
+        <h5>Elenco degli iscritti</h5>
+        <button type="button" className="ars-sac-stampa" onClick={stampaElenco}>Stampa elenco</button>
+      </div>
+      {erroreStampa && <p role="alert" className="ars-com-errore-iscrizioni">{erroreStampa}</p>}
+      {iscritti.length ? <div className="ars-com-economica-scroll" tabIndex={0} role="region" aria-label="Elenco economico degli iscritti">
+        <table className="ars-com-economica-tabella">
+          <thead><tr><th scope="col">Nome e cognome</th><th scope="col">{offertaLibera ? "Contributo" : "Quota"}</th><th scope="col">Versato</th><th scope="col">{offertaLibera ? "Obbligo residuo" : "Residuo"}</th></tr></thead>
+          <tbody>{iscritti.map(r => <tr key={r.iscrizione_id}>
+            <td>{nomeIscritto(r)}</td>
+            <td>{quotaIscritto(r)}</td>
+            <td>{euroComunione(r.versato)}</td>
+            <td className={offertaLibera || r.residuo == null ? "" : Number(r.residuo) > 0 ? "ars-com-residuo-aperto" : "ars-com-stato-ok"}>{residuoIscritto(r)}</td>
+          </tr>)}</tbody>
+        </table>
+      </div> : <p>Nessun iscritto per questo anno catechistico.</p>}
+    </>}
+    <div className="ars-com-economica-collegamento">
+      <p>Registra gli incassi e consulta il bilancio di <strong>«Cresima {anno}»</strong> direttamente dalla gestione economica dell’attività.</p>
+      <p>Gli incassi, le spese e i rimborsi di questa attività confluiscono nel bilancio generale della parrocchia.</p>
+      <p>Il collegamento diretto alla gestione dei pagamenti Cresima sarà attivato dopo l’adattamento della pagina contabile generale.</p>
+    </div>
+  </section>;
+}
+
+function QuoteCresimaParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGestisciPagamenti, tornaDashboard, sezioneIniziale = "quote" }) {
+  const [config, setConfig] = useState(null);
+  const [quote, setQuote] = useState({});
+  const [modalitaScelta, setModalitaScelta] = useState("quota_stabilita");
+  const [motivi, setMotivi] = useState({});
+  const [rimborsi, setRimborsi] = useState([]);
+  const [metodi, setMetodi] = useState({});
+  const [sezione, setSezione] = useState(sezioneIniziale);
+  const [caricamento, setCaricamento] = useState(true);
+  const [errore, setErrore] = useState("");
+  const [erroreRimborsi, setErroreRimborsi] = useState("");
+  const [messaggio, setMessaggio] = useState("");
+  const [occupato, setOccupato] = useState("");
+  const blocco = useRef(false);
+  const [aggiorna, setAggiorna] = useState(0);
+  const [daStampare, setDaStampare] = useState(null);
+  const [documentiRecenti, setDocumentiRecenti] = useState({});
+  useEffect(() => {
+    let vivo = true;
+    setCaricamento(true); setErrore(""); setErroreRimborsi("");
+    setConfig(null); setRimborsi([]);
+    (async () => {
+      try {
+        const {data, error} = await supabase.from("ars_cresima_impostazioni")
+          .select("anno_pastorale,durata,quota_anno_1,quota_anno_2,quota_anno_3,modalita_contribuzione")
+          .eq("parrocchia_id", parrocchiaId).maybeSingle();
+        if (!vivo) return;
+        if (error || !data) throw error || new Error("Salva prima le impostazioni dell'anno catechistico.");
+        setConfig(data);
+        setModalitaScelta(data.modalita_contribuzione || "quota_stabilita");
+        setQuote(Object.fromEntries([1,2,3].map(n => [n, data[`quota_anno_${n}`] == null ? "" : String(data[`quota_anno_${n}`])])));
+        setMotivi({});
+        const elenco = await supabase.rpc("ars_cresima_elenco_rimborsi", {p_parrocchia_id:parrocchiaId,p_anno_pastorale:data.anno_pastorale});
+        if (!vivo) return;
+        if (elenco.error || !Array.isArray(elenco.data)) setErroreRimborsi(elenco.error?.message || "Elenco rimborsi non disponibile.");
+        else setRimborsi(elenco.data);
+      } catch (err) { if (vivo) setErrore(err?.message || "Dati non disponibili."); }
+      finally { if (vivo) setCaricamento(false); }
+    })();
+    return () => { vivo = false; };
+  }, [parrocchiaId, annoAttivo, aggiorna]);
+
+  async function salvaModalitaContribuzione() {
+    if (blocco.current || !config ||
+       modalitaScelta === (config.modalita_contribuzione || "quota_stabilita")) return;
+    blocco.current = true; setOccupato("modalita"); setMessaggio("");
+    try {
+      const {data,error} = await supabase.rpc("ars_cresima_imposta_modalita_contribuzione", {
+        p_parrocchia_id:parrocchiaId,
+        p_anno_pastorale:config.anno_pastorale,
+        p_modalita:modalitaScelta,
+      });
+      if(error || data?.ok !== true) throw error || new Error("Modalità non aggiornata.");
+      setConfig(prev => ({...prev,modalita_contribuzione:modalitaScelta}));
+      setMessaggio(modalitaScelta === "offerta_libera"
+        ? "Offerta libera attivata. Gli iscritti e le famiglie non hanno alcuna quota obbligatoria da saldare."
+        : "Quota stabilita attivata per l’anno pastorale selezionato.");
+      setAggiorna(n=>n+1);
+    }catch(err){setMessaggio("Impossibile salvare la modalità: "+(err?.message||"riprova"));}
+    finally{blocco.current=false;setOccupato("");}
+  }
+
+  function valoreQuota(n) {
+    const s = String(quote[n] ?? "").trim().replace(",", ".");
+    return /^\d+(\.\d{1,2})?$/.test(s) && Number.isFinite(Number(s)) ? Number(s) : null;
+  }
+  async function salvaQuota(n) {
+    if (blocco.current || !config) return;
+    const importo = valoreQuota(n);
+    if (importo === null) {setMessaggio("Inserisci un importo valido, anche 0 se non è prevista una quota.");return;}
+    blocco.current = true; setOccupato(`quota:${n}`); setMessaggio("");
+    try {
+      const {data,error} = await supabase.rpc("ars_cresima_imposta_quota", {
+        p_parrocchia_id:parrocchiaId, p_anno_pastorale:config.anno_pastorale,
+        p_anno_percorso:n, p_nuova_quota:importo, p_motivo:motivi[n]?.trim() || null,
+      });
+      if (error) throw error;
+      if (data?.ok === false) throw new Error(data?.messaggio || "Quota non salvata.");
+      setConfig(prev => ({...prev,[`quota_anno_${n}`]:importo}));
+      setQuote(prev => ({...prev,[n]:String(importo)})); setMotivi(prev=>({...prev,[n]:""}));
+      setMessaggio(`Quota del ${n}° anno salvata.`);
+    } catch (err) {setMessaggio("Quota non salvata: " + (err?.message || "riprova"));}
+    finally {blocco.current=false;setOccupato("");}
+  }
+  function avviaStampa(riga, documenti) {
+    if (!Array.isArray(documenti) || !documenti.length) {setMessaggio("Rimborso registrato, ma il documento non è disponibile per la stampa.");return;}
+    setDaStampare({riga, documenti});
+  }
+  useEffect(() => {
+    if (!daStampare) return;
+    const classe="ars-com-stampa-rimborso";
+    const fine=()=>{document.body.classList.remove(classe);setDaStampare(null);};
+    document.body.classList.add(classe);
+    window.addEventListener("afterprint",fine);
+    const timer=window.setTimeout(()=>{try{window.print();}catch{fine();setMessaggio("Stampa non avviata. Il rimborso resta registrato.");}},180);
+    return ()=>{window.clearTimeout(timer);window.removeEventListener("afterprint",fine);document.body.classList.remove(classe);};
+  },[daStampare]);
+  async function rimborsa(riga) {
+    if (blocco.current || !(Number(riga.da_restituire)>0)) return;
+    blocco.current=true;setOccupato(riga.iscrizione_id);setMessaggio("");
+    try {
+      const {data,error}=await supabase.rpc("ars_cresima_rimborsa_iscrizione",{
+        p_parrocchia_id:parrocchiaId,p_iscrizione_id:riga.iscrizione_id,
+        p_metodo:metodi[riga.iscrizione_id] || "consegna_diretta",
+      });
+      if(error || !data?.ok) throw error || new Error("Rimborso non confermato.");
+      const documenti=Array.isArray(data.documenti)?data.documenti:[];
+      setDocumentiRecenti(prev=>({...prev,[riga.iscrizione_id]:documenti}));
+      setRimborsi(prev=>prev.map(x=>x.iscrizione_id!==riga.iscrizione_id?x:{...x,
+        totale_rimborsato:Number(x.totale_rimborsato||0)+Number(data.rimborsato_ora||0),
+        da_restituire:data.da_restituire,pagamenti_in_attesa:data.pagamenti_in_attesa,
+        stato_rimborso:data.pratica_conclusa?"rimborsato":"incassi_da_verificare"}));
+      setMessaggio(Number(data.rimborsato_ora)>0 ? `Rimborso registrato: ${euroComunione(data.rimborsato_ora)}.` : "Nessuna nuova somma da rimborsare.");
+      if (Number(data.rimborsato_ora)>0) {
+        const precedenti = new Set([
+          ...(documentiRecenti[riga.iscrizione_id] || []).map(d=>d.id),
+          ...(riga.versamenti || []).flatMap(p=>(p.regolazioni || []).map(q=>q.documento_id).filter(Boolean)),
+        ]);
+        const nuovi = documenti.filter(d=>!precedenti.has(d.id));
+        const somma = nuovi.reduce((tot,d)=>tot+Math.round(Number(d.importo||0)*100),0);
+        if (somma === Math.round(Number(data.rimborsato_ora)*100)) avviaStampa(riga,nuovi);
+        else setMessaggio("Rimborso registrato. I documenti sono disponibili con «Ristampa ricevuta».");
+      }
+      // Rileggi lo stato effettivo anche se un altro operatore ha già registrato il rimborso.
+      setAggiorna(n=>n+1);
+    }catch(err){setMessaggio("Non è stato possibile confermare il rimborso: "+(err?.message||"riprova"));}
+    finally{blocco.current=false;setOccupato("");}
+  }
+  async function ristampa(riga) {
+    if (blocco.current) return;
+    // Una ristampa non deve MAI invocare una funzione che registra denaro.
+    const memorizzati=documentiRecenti[riga.iscrizione_id];
+    if(memorizzati?.length){avviaStampa(riga,memorizzati);return;}
+    const ids=[...new Set((riga.versamenti||[]).flatMap(p=>(p.regolazioni||[]).filter(q=>q.tipo==="rimborso" && q.documento_id).map(q=>q.documento_id)))];
+    if(!ids.length){setMessaggio("Nessuna ricevuta disponibile per la ristampa.");return;}
+    blocco.current=true;setOccupato(`stampa:${riga.iscrizione_id}`);
+    try{
+      const {data,error}=await supabase.from("ars_documenti_economici")
+        .select("id,anno,numero,data_documento,nominativo,causale,importo,valuta,dati_documento,tipo_documento")
+        .eq("parrocchia_id",parrocchiaId).eq("tipo_documento","rimborso").in("id",ids).order("anno").order("numero");
+      if(error||!Array.isArray(data)||data.length!==ids.length)throw error||new Error("Documenti non accessibili o incompleti.");
+      avviaStampa(riga,data);
+    }catch(err){setMessaggio("Ristampa non disponibile: "+(err?.message||"riprova"));}
+    finally{blocco.current=false;setOccupato("");}
+  }
+  return <section className="ars-sac-pannello ars-com-quote-pannello">
+    <h3>Quote e iscrizioni</h3>
+    <p>Cresima {config?.anno_pastorale || annoAttivo}</p>
+    <div className="ars-com-sottocard-grid ars-com-quote-sottocard" role="group" aria-label="Gestione economica">
+      {[["quote","Quote annuali","Definisci la quota per ogni anno"],["situazione","Situazione economica degli iscritti","Versamenti, acconti, saldi e quote da pagare"],["rimborsi","Iscrizioni annullate e rimborsi","Restituzioni e ricevute"]].map(([id,titolo,descrizione])=><button key={id} type="button" disabled={Boolean(occupato)} className={`ars-com-sottocard ${sezione===id?"ars-com-sottocard-attiva":""}`} onClick={()=>{setSezione(id);setMessaggio("");}}><strong>{titolo}</strong><span>{descrizione}</span></button>)}
+    </div>
+    {messaggio&&<p role="status" className="ars-com-messaggio-documenti">{messaggio}</p>}
+    {caricamento?<p role="status">Caricamento…</p>:errore?<p role="alert" className="ars-com-errore-iscrizioni">{errore}</p>:sezione==="quote"?<>
+      <details className="ars-com-istruzioni-quote">
+        <summary>? Come utilizzare questa pagina</summary>
+        <p>Seleziona la modalità di contribuzione per l’anno pastorale visualizzato.</p>
+        <p>Con «Quota stabilita» puoi definire importi differenti per anno di Catechismo. Con «Offerta libera» ogni iscritto o famiglia sceglie se e quanto contribuire, senza risultare morosa.</p>
+        <p>La scelta non cancella i versamenti o le ricevute già registrati.</p>
+      </details>
+      <fieldset className="ars-com-quota-anno" disabled={Boolean(occupato)}>
+        <legend>Modalità di contribuzione</legend>
+        <p className="ars-com-modalita-intro">Contributo richiesto agli iscritti</p>
+        <div className="ars-com-modalita-scelte" role="radiogroup" aria-label="Contributo richiesto agli iscritti">
+          <label className={`ars-com-modalita-opzione ${modalitaScelta === "quota_stabilita" ? "ars-com-modalita-selezionata" : ""}`}>
+            <input type="radio" name="ars-com-modalita-contribuzione" value="quota_stabilita"
+              checked={modalitaScelta === "quota_stabilita"}
+              onChange={() => setModalitaScelta("quota_stabilita")} />
+            <span className="ars-com-modalita-testo">
+              <strong>Quota stabilita dalla parrocchia</strong>
+              <small>La parrocchia definisce l'importo annuale.</small>
+            </span>
+          </label>
+          <label className={`ars-com-modalita-opzione ${modalitaScelta === "offerta_libera" ? "ars-com-modalita-selezionata" : ""}`}>
+            <input type="radio" name="ars-com-modalita-contribuzione" value="offerta_libera"
+              checked={modalitaScelta === "offerta_libera"}
+              onChange={() => setModalitaScelta("offerta_libera")} />
+            <span className="ars-com-modalita-testo">
+              <strong>Offerta libera</strong>
+              <small>Ogni iscritto o famiglia decide liberamente quanto versare.</small>
+            </span>
+          </label>
+        </div>
+        <p>Questa scelta riguarda la Cresima dell’anno {config.anno_pastorale}.</p>
+        <button type="button" className="ars-sac-conferma" onClick={salvaModalitaContribuzione}
+          disabled={Boolean(occupato) || modalitaScelta === (config.modalita_contribuzione || "quota_stabilita")}>
+          {occupato==="modalita" ? "Salvataggio…" : "Salva modalità"}
+        </button>
+      </fieldset>
+      {modalitaScelta !== (config.modalita_contribuzione || "quota_stabilita") &&
+        <p className="ars-com-quote-libera">La nuova scelta non è ancora attiva: premi «Salva modalità» per applicarla.</p>}
+      {(config.modalita_contribuzione || "quota_stabilita") === "offerta_libera" ?
+        <p className="ars-com-quote-libera">Offerta libera attiva: nessuna quota obbligatoria. Gli iscritti e le famiglie potranno decidere autonomamente quanto versare nella sezione «Quote e pagamenti».</p>
+        : Array.from({length:Number(config.durata)||2},(_,i)=>i+1).map(n=>{
+        const precedente=config[`quota_anno_${n}`]; const importo=valoreQuota(n);
+        const variazione=precedente!=null&&importo!==null&&Number(precedente)!==importo;
+        return <fieldset className="ars-com-quota-anno" key={n} disabled={Boolean(occupato)}>
+          <legend>{n}° anno del percorso</legend>
+          <p>{precedente==null?"Quota da definire":`Quota attuale: ${euroComunione(precedente)}`}</p>
+          <label>Quota annuale (€)<input inputMode="decimal" value={quote[n]??""} onChange={e=>setQuote(p=>({...p,[n]:e.target.value}))} placeholder="Da definire"/></label>
+          {variazione&&<label>Motivo della variazione (facoltativo)<textarea rows={2} value={motivi[n]||""} onChange={e=>setMotivi(p=>({...p,[n]:e.target.value}))}/></label>}
+          <button type="button" className="ars-sac-conferma" disabled={importo===null||(precedente!=null&&Number(precedente)===importo)||Boolean(occupato)} onClick={()=>salvaQuota(n)}>{occupato===`quota:${n}`?"Salvataggio…":"Salva quota"}</button>
+        </fieldset>;
+      })}
+    </>:sezione==="situazione"?<SituazioneEconomicaCresima key={`${parrocchiaId}:${config.anno_pastorale}`}
+      parrocchiaId={parrocchiaId} anno={config.anno_pastorale} nomeParrocchia={nomeParrocchia}
+      onGestisciPagamenti={onGestisciPagamenti} tornaDashboard={tornaDashboard} />:<>
+      <h4>Iscrizioni annullate e rimborsi</h4>
+      <p>Al momento della restituzione del denaro, premi «Rimborsa e stampa ricevuta».</p>
+      {erroreRimborsi?<p role="alert" className="ars-com-errore-iscrizioni">{erroreRimborsi}</p>:!rimborsi.length?<p>Nessuna iscrizione annullata per questo anno.</p>:
+        [...rimborsi].sort((a,b)=>Number(Number(b.da_restituire)>0)-Number(Number(a.da_restituire)>0)).map(r=>{
+          const residuo=Number(r.da_restituire||0), attesa=Number(r.pagamenti_in_attesa||0);
+          return <article className="ars-com-rimborso-riga" key={r.iscrizione_id}>
+            <h4>{r.nome} {r.cognome}</h4>
+            <p>{r.anno_percorso}° anno · {r.anno_pastorale}{r.genitore?` · Richiedente: ${r.genitore}`:""}</p>
+            <p>Versato: <strong>{euroComunione(r.totale_versato)}</strong> · Rimborsato: <strong>{euroComunione(r.totale_rimborsato)}</strong></p>
+            {residuo>0?<><strong className="ars-com-rimborso-importo">Da restituire: {euroComunione(residuo)}</strong>
+              <label>Modalità di restituzione<select value={metodi[r.iscrizione_id]||"consegna_diretta"} disabled={Boolean(occupato)} onChange={e=>setMetodi(p=>({...p,[r.iscrizione_id]:e.target.value}))}>{METODI_RIMBORSO_COMUNIONE.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>
+              <button type="button" className="ars-sac-conferma" disabled={Boolean(occupato)} onClick={()=>rimborsa(r)}>{occupato===r.iscrizione_id?"Registrazione…":"Rimborsa e stampa ricevuta"}</button>
+            </>:attesa<=0?<p className="ars-com-stato-ok">{Number(r.totale_rimborsato)>0?"Rimborso completato":Number(r.totale_donato)>0?"Pratica regolata":"Nessun rimborso necessario"}</p>:null}
+            {attesa>0&&<p className="ars-com-stato-attesa">Incassi da verificare: {euroComunione(attesa)}</p>}
+            {Number(r.totale_rimborsato)>0&&<button type="button" className="ars-sac-stampa" disabled={Boolean(occupato)} onClick={()=>ristampa(r)}>Ristampa ricevuta</button>}
+          </article>;
+        })}
+    </>}
+    {erroreRimborsi&&sezione==="rimborsi"&&<button type="button" className="ars-sac-stampa" onClick={()=>setAggiorna(n=>n+1)}>Riprova</button>}
+    {daStampare&&<div className="ars-com-rimborso-stampa"><RicevutaRimborsoCresima riga={daStampare.riga} documenti={daStampare.documenti}/></div>}
+  </section>;
+}
+function RicevutaRimborsoCresima({riga,documenti}) {
+  // Ogni documento conserva la propria intestazione emessa (nessuna sostituzione con dati odierni).
+  return <article><style>{STILI_INTESTAZIONE_STAMPA_ARS}</style><h2>{documenti.length>1?"Prospetto delle ricevute di rimborso":"Ricevuta di rimborso"}</h2>
+    <p>Cresima · {riga.anno_pastorale} · {riga.nome} {riga.cognome}</p>
+    {documenti.map(d=>{
+      const dati=d.dati_documento||{}, h=dati.intestazione_parrocchia||{};
+      const metodo=METODI_RIMBORSO_COMUNIONE.find(([v])=>v===dati.metodo_rimborso)?.[1]||dati.metodo_rimborso;
+      return <section className="ars-com-documento-rimborso" key={d.id}>
+        <div dangerouslySetInnerHTML={{__html:intestazioneStampaArs(h.nome || "Intestazione non disponibile nel documento storico", [
+          [h.indirizzo,[h.cap,h.comune,h.provincia].filter(Boolean).join(" ")].filter(Boolean).join(" · "),
+          h.diocesi ? `Diocesi: ${h.diocesi}` : "", h.codice_fiscale ? `Codice fiscale: ${h.codice_fiscale}` : "",
+          [h.telefono,h.email,h.sito_web].filter(Boolean).join(" · ")
+        ])}} />
+        <p><strong>Documento n. {d.numero}/{d.anno}</strong> · {mostraDataComunione(d.data_documento)}</p>
+        <p>Intestatario del documento: {d.nominativo||dati.genitore||"—"}</p>
+        <p>Iscritto: {dati.iscritto||[riga.nome,riga.cognome].filter(Boolean).join(" ")}</p>
+        <p>{d.causale||"Rimborso quota"}{metodo?` · ${metodo}`:""}</p>
+        <p>Importo: <strong>{euroComunione(d.importo)}</strong></p>
+      </section>;
+    })}
+    <h3>Totale dei rimborsi riportati: {euroComunione(documenti.reduce((s,d)=>s+Number(d.importo||0),0))}</h3>
+    <p>Il sottoscritto conferma di aver ricevuto le somme sopra indicate.</p>
+    <p>Nome e cognome di chi riceve: __________________________________</p>
+    <p>Luogo e data: _______________________</p>
+    <p>Firma di chi riceve: ____________________________________</p>
+  </article>;
+}
+
+
 // La fabbrica delle idee e i sondaggi usano le stesse RPC per parroco e fedeli.
 // Le adesioni sono solo positive: nessun voto "No" e nessuna nuova procedura di accesso.
 function BachecaIdeeComunione({ gruppo, parrocchiaId = null, utenteId = null, gestore = false }) {
@@ -3372,13 +3749,13 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
         <div className="ars-sac-griglia ars-sac-griglia-sezioni">
           {sezioni.map((s, i) => (
             <button type="button" key={s.id} className="ars-sac-card ars-sac-card-sezione"
-              disabled={modalitaCresima && s.id !== "impostazioni"} onClick={() => { setSezione(s.id); setMessaggio(""); }}>
+              disabled={modalitaCresima && !["impostazioni", "quote"].includes(s.id)} onClick={() => { setSezione(s.id); setMessaggio(""); }}>
               <span className="ars-sac-numero">{String(i + 1).padStart(2, "0")}</span>
               {!modalitaCresima && s.id === "registro" && <img src="/registro-prime-comunioni.webp" alt="" style={{width:100,maxWidth:"100%",height:132,objectFit:"contain",borderRadius:5}} />}
               <strong>{s.nome}</strong>
               <span className="ars-sac-descrizione">{s.descrizione}</span>
               {s.id === "impostazioni" && <span className="ars-sac-etichetta">Prima fase</span>}
-              {modalitaCresima && s.id !== "impostazioni" && <span className="ars-sac-etichetta">In preparazione</span>}
+              {modalitaCresima && !["impostazioni", "quote"].includes(s.id) && <span className="ars-sac-etichetta">In preparazione</span>}
             </button>
           ))}
         </div></>
@@ -3600,6 +3977,8 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
             </div>}
           </div>
         </section>
+      ) : modalitaCresima && sezione === "quote" ? (
+        <QuoteCresimaParroco key={`cresima:${parrocchiaId}`} parrocchiaId={parrocchiaId} annoAttivo={impostazioni.anno} nomeParrocchia={nomeParrocchia} />
       ) : modalitaCresima ? (
         <section className="ars-sac-dettaglio"><p>Questa funzione della Cresima è in preparazione.</p></section>
       ) : sezione === "catechisti" ? (
