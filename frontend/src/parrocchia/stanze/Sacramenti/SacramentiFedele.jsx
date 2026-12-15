@@ -2254,6 +2254,58 @@ function DettaglioSottocard({ sezione, parrocchiaId, utenteId, nomeParrocchia, o
   }
 }
 
+function IdoneitaCresimaFedele({ parrocchiaId, nomeParrocchia }) {
+  const [config, setConfig] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [errore, setErrore] = useState("");
+  const [rev, setRev] = useState(0);
+  useEffect(() => {
+    let vivo = true;
+    setLoading(true); setConfig(null); setErrore("");
+    (async () => {
+      try {
+        if (!parrocchiaId) throw new Error("Parrocchia non disponibile.");
+        const {data,error} = await supabase.rpc("ars_cresima_configurazione_fedele", {p_parrocchia_id:parrocchiaId});
+        if(error) throw error;
+        if(vivo) setConfig(data);
+      } catch(e) {if(vivo) setErrore(e.message || "Impossibile leggere le indicazioni della parrocchia.");}
+      finally {if(vivo) setLoading(false);}
+    })();
+    return () => {vivo=false;};
+  }, [parrocchiaId, rev]);
+  const v = config?.modulo_idoneita;
+  const disponibile = v?.pubblicato === true && ["attestazione","dichiarazione"].includes(v.modalita) && Boolean(v.titolo?.trim() && v.testo?.trim());
+  function stampa() {
+    if(!disponibile) return;
+    const w=window.open("", "_blank", "width=850,height=900");
+    if(!w){setErrore("Consenti l'apertura della finestra di stampa nel browser.");return;}
+    w.opener=null;
+    const d=w.document; d.title=v.titolo;
+    const style=d.createElement("style");
+    style.textContent="@page{size:A4 portrait;margin:20mm}body{font:12pt Georgia,serif;color:#111;line-height:1.55;margin:20px}header{text-align:center;border-bottom:1px solid #444;margin-bottom:24px}h1{font-size:17pt}p{white-space:pre-wrap;overflow-wrap:anywhere}.firma{margin-top:32px;break-inside:avoid}@media print{body{margin:0}}";
+    d.head.appendChild(style);
+    const add=(parent,tag,testo,classe)=>{const e=d.createElement(tag);e.textContent=testo;if(classe)e.className=classe;parent.appendChild(e);};
+    const header=d.createElement("header");d.body.appendChild(header);
+    add(header,"h2",nomeParrocchia || "Parrocchia");add(header,"p","Anno pastorale " + (config.anno_pastorale || ""));
+    add(d.body,"h1",v.titolo);add(d.body,"p",v.testo);
+    add(d.body,"p","Luogo e data: __________________________________","firma");
+    if(v.firma_interessato) add(d.body,"p","Firma del padrino o della madrina: __________________________","firma");
+    if(v.firma_parroco) add(d.body,"p","Firma e timbro del parroco: __________________________","firma");
+    setErrore("");w.focus();w.print();
+  }
+  return <section className="ars-sac-pannello" style={{textAlign:"left",marginTop:16}}>
+    <h3>Idoneità del padrino o della madrina</h3>
+    {loading && <p role="status">Caricamento delle indicazioni della parrocchia…</p>}
+    {errore && <p role="alert" className="ars-sac-errore">{errore} <button type="button" className="ars-sac-azione" onClick={()=>setRev(x=>x+1)}>Riprova</button></p>}
+    {!loading && v?.pubblicato === true && v.modalita === "nessuno" && <p>La parrocchia non richiede questo documento.</p>}
+    {!loading && !errore && !disponibile && !(v?.pubblicato === true && v.modalita === "nessuno") && <p>Il modulo di idoneità non è ancora disponibile. Rivolgiti alla parrocchia per le indicazioni.</p>}
+    {disponibile && <><h4>Come utilizzare questa pagina</h4><p>Consulta il modulo predisposto dalla parrocchia, stampalo e fallo compilare e firmare secondo le indicazioni riportate. Puoi consegnarlo in segreteria anche dopo l'iscrizione.</p>
+      <article style={{background:"white",color:"#222",padding:24,border:"1px solid #ddd",borderRadius:8}}><header style={{textAlign:"center"}}><strong>{nomeParrocchia}</strong><p>Anno pastorale {config.anno_pastorale}</p><h4>{v.titolo}</h4></header><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{v.testo}</p><p>Luogo e data: __________________________</p>{v.firma_interessato && <p>Firma del padrino o della madrina: __________________________</p>}{v.firma_parroco && <p>Firma e timbro del parroco: __________________________</p>}</article>
+      <button type="button" className="ars-sac-azione" style={{marginTop:12}} onClick={stampa}>Stampa o salva il modulo in PDF</button>
+    </>}
+  </section>;
+}
+
 export default function SacramentiFedele({ tornaDashboard, utenteId = null, parrocchiaId = null, nomeParrocchia = "" }) {
   const [scelto, setScelto] = useState(null);
   const [sottocardScelta, setSottocardScelta] = useState(null);
@@ -2351,6 +2403,15 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
             catechista={puoRegistrare} ruoloVerificato={abilitazionePresenze?.parrocchia === parrocchiaAttuale && abilitazionePresenze?.utente === utenteAttuale}
             onApriQuote={() => setSottocardScelta("pagamenti")} />
         </section>
+      ) : sacramento.id === "cresima" ? (
+        <>
+          <section className="ars-sac-dettaglio" style={{background:"#fffaf0",border:"1px solid #d7c39e",borderRadius:16,padding:24,textAlign:"center"}}>
+            <span className="ars-sac-simbolo"><Simbolo tipo="cresima" /></span>
+            <h3>Il Sacramento della Cresima</h3><h4>Prosecuzione del cammino di fede</h4>
+            <p>La Cresima non rappresenta la conclusione del cammino cristiano, ma una nuova tappa nella vita di fede. Attraverso il dono dello Spirito Santo riceviamo la forza e il coraggio di seguire Gesù, di testimoniare il Vangelo e di perseverare nella fede.</p>
+          </section>
+          <IdoneitaCresimaFedele parrocchiaId={parrocchiaAttuale} nomeParrocchia={nomeAttuale} />
+        </>
       ) : (
         <section className="ars-sac-dettaglio">
           <span className="ars-sac-simbolo ars-sac-simbolo-grande" aria-hidden="true"><Simbolo tipo={sacramento.id} /></span>
