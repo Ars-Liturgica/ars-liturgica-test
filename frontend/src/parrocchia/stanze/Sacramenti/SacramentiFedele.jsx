@@ -2274,7 +2274,11 @@ function IdoneitaCresimaFedele({ parrocchiaId, nomeParrocchia }) {
     return () => {vivo=false;};
   }, [parrocchiaId, rev]);
   const v = config?.modulo_idoneita;
-  const disponibile = v?.pubblicato === true && ["attestazione","dichiarazione"].includes(v.modalita) && Boolean(v.titolo?.trim() && v.testo?.trim());
+  const pubblicato = v?.pubblicato === true && ["attestazione","dichiarazione"].includes(v.modalita);
+  const percorso = `${parrocchiaId}/modulo-idoneita-cresima.pdf`;
+  const pdfDisponibile = pubblicato && v.pdf_percorso === percorso;
+  const pdfUrl = pdfDisponibile ? supabase.storage.from("ars-comunione-moduli-pubblici").getPublicUrl(percorso).data.publicUrl : "";
+  const disponibile = pubblicato && !pdfDisponibile && Boolean(v.titolo?.trim() && v.testo?.trim());
   function stampa() {
     if(!disponibile) return;
     const w=window.open("", "_blank", "width=850,height=900");
@@ -2298,7 +2302,8 @@ function IdoneitaCresimaFedele({ parrocchiaId, nomeParrocchia }) {
     {loading && <p role="status">Caricamento delle indicazioni della parrocchia…</p>}
     {errore && <p role="alert" className="ars-sac-errore">{errore} <button type="button" className="ars-sac-azione" onClick={()=>setRev(x=>x+1)}>Riprova</button></p>}
     {!loading && v?.pubblicato === true && v.modalita === "nessuno" && <p>La parrocchia non richiede questo documento.</p>}
-    {!loading && !errore && !disponibile && !(v?.pubblicato === true && v.modalita === "nessuno") && <p>Il modulo di idoneità non è ancora disponibile. Rivolgiti alla parrocchia per le indicazioni.</p>}
+    {!loading && !errore && !disponibile && !pdfDisponibile && !(v?.pubblicato === true && v.modalita === "nessuno") && <p>Il modulo di idoneità non è ancora disponibile. Rivolgiti alla parrocchia per le indicazioni.</p>}
+    {pdfDisponibile && <><h4>Come utilizzare questa pagina</h4><p>Apri il modello ufficiale della diocesi, stampalo e fallo compilare e firmare secondo le indicazioni riportate. Puoi consegnarlo in segreteria anche dopo l'iscrizione.</p><a className="ars-sac-azione" href={pdfUrl + (v.pdf_aggiornato_il ? "?v=" + encodeURIComponent(v.pdf_aggiornato_il) : "")} target="_blank" rel="noopener noreferrer">Apri o scarica il modulo PDF diocesano</a></>}
     {disponibile && <><h4>Come utilizzare questa pagina</h4><p>Consulta il modulo predisposto dalla parrocchia, stampalo e fallo compilare e firmare secondo le indicazioni riportate. Puoi consegnarlo in segreteria anche dopo l'iscrizione.</p>
       <article style={{background:"white",color:"#222",padding:24,border:"1px solid #ddd",borderRadius:8}}><header style={{textAlign:"center"}}><strong>{nomeParrocchia}</strong><p>Anno pastorale {config.anno_pastorale}</p><h4>{v.titolo}</h4></header><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{v.testo}</p><p>Luogo e data: __________________________</p>{v.firma_interessato && <p>Firma del padrino o della madrina: __________________________</p>}{v.firma_parroco && <p>Firma e timbro del parroco: __________________________</p>}</article>
       <button type="button" className="ars-sac-azione" style={{marginTop:12}} onClick={stampa}>Stampa o salva il modulo in PDF</button>
