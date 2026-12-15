@@ -3268,6 +3268,64 @@ function ChatGruppoComunione({ gruppo, parrocchiaId, indietro }) {
   </section>;
 }
 
+const IDONEITA_INIZIALE = {
+  modalita: "da_configurare", titolo: "Dichiarazione di idoneità del padrino o della madrina",
+  testo: "", firma_interessato: true, firma_parroco: true, pdf_percorso: null, pubblicato: false,
+};
+
+function ModuloIdoneitaCresima({ valore, onChange, disabilitato, nomeParrocchia, anno }) {
+  const [anteprima, setAnteprima] = useState(false);
+  const [erroreStampa, setErroreStampa] = useState("");
+  const v = valore || IDONEITA_INIZIALE;
+  const richiesto = ["attestazione", "dichiarazione"].includes(v.modalita);
+  const stampabile = richiesto && Boolean(v.titolo?.trim() && v.testo?.trim());
+  function cambia(campo, dato) {
+    onChange({ ...v, [campo]: dato, ...(campo === "pubblicato" ? {} : { pubblicato: false }),
+      ...(campo === "modalita" && dato === "attestazione" ? { firma_parroco: true } : {}),
+      ...(campo === "modalita" && dato === "dichiarazione" ? { firma_parroco: false, firma_interessato: true } : {}) });
+  }
+  function stampa() {
+    if (!stampabile) return;
+    const w = window.open("", "_blank", "width=850,height=900");
+    if (!w) { setErroreStampa("Consenti l'apertura della finestra di stampa nel browser."); return; }
+    w.opener = null;
+    const d = w.document;
+    d.title = v.titolo;
+    const style = d.createElement("style");
+    style.textContent = "@page{size:A4 portrait;margin:20mm}body{font:12pt Georgia,serif;color:#111;line-height:1.55;margin:20px}header{text-align:center;border-bottom:1px solid #444;margin-bottom:24px}h1{font-size:17pt}p{white-space:pre-wrap;overflow-wrap:anywhere} .firma{margin-top:32px;break-inside:avoid}@media print{body{margin:0}}";
+    d.head.appendChild(style);
+    const add = (parent, tag, testo, classe) => {const e=d.createElement(tag);e.textContent=testo;if(classe)e.className=classe;parent.appendChild(e);};
+    const header=d.createElement("header"); d.body.appendChild(header);
+    add(header,"h2",nomeParrocchia || "Parrocchia"); add(header,"p","Anno pastorale " + anno);
+    add(d.body,"h1",v.titolo); add(d.body,"p",v.testo);
+    add(d.body,"p","Luogo e data: __________________________________", "firma");
+    if(v.firma_interessato) add(d.body,"p","Firma del padrino o della madrina: __________________________", "firma");
+    if(v.firma_parroco) add(d.body,"p","Firma e timbro del parroco: __________________________", "firma");
+    setErroreStampa(""); w.focus(); w.print();
+  }
+  return <section className="ars-sac-intera" style={{border:"1px solid #d7c39e",borderRadius:12,padding:16,margin:"12px 0"}}>
+    <h4>Idoneità del padrino o della madrina</h4>
+    <p>Predisponi il modulo secondo le disposizioni della tua diocesi. La documentazione può essere consegnata dopo l'iscrizione.</p>
+    <fieldset className="ars-sac-anno" disabled={disabilitato}>
+      <legend>Documentazione richiesta</legend>
+      <label>Modalità<select value={v.modalita} onChange={e=>cambia("modalita",e.target.value)}>
+        <option value="da_configurare">Da configurare</option><option value="attestazione">Attestazione del parroco</option>
+        <option value="dichiarazione">Dichiarazione personale di idoneità</option><option value="nessuno">Documento non richiesto</option>
+      </select></label>
+      {richiesto && <><label>Titolo del modulo<input value={v.titolo || ""} onChange={e=>cambia("titolo",e.target.value)} /></label>
+        <label>Testo previsto dalla diocesi<textarea rows={10} value={v.testo || ""} onChange={e=>cambia("testo",e.target.value)} placeholder="Inserisci il testo del modulo diocesano…" /></label>
+        <label className="ars-com-segreteria-spunta"><input type="checkbox" checked={!!v.firma_interessato} onChange={e=>cambia("firma_interessato",e.target.checked)}/>Spazio per la firma del padrino o della madrina</label>
+        <label className="ars-com-segreteria-spunta"><input type="checkbox" checked={!!v.firma_parroco} onChange={e=>cambia("firma_parroco",e.target.checked)}/>Spazio per la firma e il timbro del parroco</label>
+      </>}
+      {v.modalita!=="da_configurare" && <label className="ars-com-segreteria-spunta"><input type="checkbox" checked={!!v.pubblicato} disabled={richiesto && !stampabile} onChange={e=>cambia("pubblicato",e.target.checked)}/>Pubblica la configurazione nell'area dei fedeli al salvataggio delle impostazioni</label>}
+      <p>{v.pubblicato ? "Pubblicazione selezionata" : "Non pubblicato / bozza"}. Per rendere effettive le modifiche usa Salva impostazioni.</p>
+    </fieldset>
+    {richiesto && <div className="ars-sac-azioni"><button type="button" className="ars-sac-stampa" disabled={!stampabile} onClick={()=>setAnteprima(x=>!x)}>{anteprima?"Chiudi anteprima":"Anteprima modulo"}</button><button type="button" className="ars-sac-stampa" disabled={!stampabile} onClick={stampa}>Stampa modulo A4</button></div>}
+    {anteprima && stampabile && <div style={{background:"white",color:"#222",padding:24,border:"1px solid #ddd",marginTop:12}}><header style={{textAlign:"center"}}><strong>{nomeParrocchia || "Parrocchia"}</strong><p>Anno pastorale {anno}</p><h4>{v.titolo}</h4></header><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{v.testo}</p><p>Luogo e data: __________________________</p>{v.firma_interessato && <p>Firma del padrino o della madrina: __________________________</p>}{v.firma_parroco && <p>Firma e timbro del parroco: __________________________</p>}</div>}
+    {erroreStampa && <p role="alert">{erroreStampa}</p>}
+  </section>;
+}
+
 const sezioniCresima = sezioniComunione.map(s => ({ ...s,
   ...(s.id === "celebrazioni" ? {nome:"Verso la Cresima"} : {}),
   ...(s.id === "registro" ? {nome:"Registro delle Cresime",descrizione:"Consultazione, archivio e stampa delle Cresime"} : {}),
@@ -3284,6 +3342,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
   const [annoGestioneEconomica, setAnnoGestioneEconomica] = useState(null);
   const [ripresaSituazioneEconomica, setRipresaSituazioneEconomica] = useState(false);
   const [impostazioni, setImpostazioni] = useState(() => modalitaCresima ? {...impostazioniIniziali,durata:"1",date:{1:{apertura:"",chiusura:""}}} : impostazioniIniziali);
+  const [moduloIdoneita, setModuloIdoneita] = useState(null);
   const durataNumero = Number(impostazioni.durata);
   const durataValida = Number.isInteger(durataNumero) && durataNumero >= 1 && durataNumero <= 32767;
   const anniCresima = modalitaCresima && durataValida ? Array.from({length:durataNumero},(_,i)=>i+1) : [];
@@ -3359,6 +3418,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     setModifica(true);
     setAnteprima(false);
     setOrariCatechismo({});
+    setModuloIdoneita(null);
     setImpostazioni(modalitaCresima ? {...impostazioniIniziali,durata:"1",date:{1:{apertura:"",chiusura:""}}} : { ...impostazioniIniziali, date: { 1: { apertura: "", chiusura: "" }, 2: { apertura: "", chiusura: "" }, 3: { apertura: "", chiusura: "" } } });
     privacyModificaRichiesta.current = false;
     privacyPubblicata.current = { testo: "", versione: "" };
@@ -3375,11 +3435,12 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     async function carica() {
       setCaricamento(true);
       const { data, error } = await supabase.from(tabellaImpostazioni)
-        .select("anno_pastorale, durata, date_iscrizioni, informazioni, orari_catechismo, certificato_battesimo_interno_obbligatorio, informativa_privacy_testo, informativa_privacy_versione")
+        .select("anno_pastorale, durata, date_iscrizioni, informazioni, orari_catechismo, certificato_battesimo_interno_obbligatorio, informativa_privacy_testo, informativa_privacy_versione" + (modalitaCresima ? ", modulo_idoneita" : ""))
         .eq("parrocchia_id", parrocchiaId).maybeSingle();
       if (!attivo) return;
       setCaricamento(false);
       if (error) { setMessaggio("Impossibile caricare le impostazioni: " + error.message); return; }
+      if (modalitaCresima) setModuloIdoneita({...IDONEITA_INIZIALE, ...(data?.modulo_idoneita || {})});
       if (data && !modificaRichiesta.current) {
         annoConfiguratoPrecedente.current = data.anno_pastorale;
         setOrariCatechismo(data.orari_catechismo && typeof data.orari_catechismo === "object"
@@ -3548,6 +3609,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
       informazioni: impostazioni.informazioni,
       certificato_battesimo_interno_obbligatorio: impostazioni.certificatoBattesimoInternoObbligatorio,
       orari_catechismo: orariCatechismo,
+      ...(modalitaCresima && moduloIdoneita ? {modulo_idoneita: moduloIdoneita} : {}),
       aggiornato_il: new Date().toISOString(),
       // L'inizio di un nuovo anno pastorale non eredita automaticamente la
       // modalita' e le quote dell'anno precedente.
@@ -3859,6 +3921,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
               </label>
               <p>Se non selezioni questa opzione, il certificato interno non è necessario.</p>
             </fieldset>
+            {modalitaCresima && moduloIdoneita && <ModuloIdoneitaCresima valore={moduloIdoneita} onChange={setModuloIdoneita} disabilitato={!modifica || caricamento || operazione} nomeParrocchia={nomeParrocchia} anno={impostazioni.anno} />}
             <label className="ars-sac-intera">Informazioni e istruzioni per le famiglie
               <textarea rows="6" value={impostazioni.informazioni}
                 placeholder="Orari, documenti necessari, incontri informativi e altre comunicazioni..."
