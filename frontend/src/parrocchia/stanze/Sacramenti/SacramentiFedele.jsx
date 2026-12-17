@@ -1,3 +1,4 @@
+import IscrizioniCresima from "./IscrizioniCresima";
 import React, { useEffect, useRef, useState } from "react";
 import CalendarioCatechismo from "./CalendarioCatechismo";
 import RegistroPresenze from "./RegistroPresenze";
@@ -2415,6 +2416,7 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
             <h3>Il Sacramento della Cresima</h3><h4>Prosecuzione del cammino di fede</h4>
             <p>La Cresima non rappresenta la conclusione del cammino cristiano, ma una nuova tappa nella vita di fede. Attraverso il dono dello Spirito Santo riceviamo la forza e il coraggio di seguire Gesù, di testimoniare il Vangelo e di perseverare nella fede.</p>
           </section>
+          <IscrizioniCresima key={`cresima:${parrocchiaAttuale}`} parrocchiaId={parrocchiaAttuale} nomeParrocchia={nomeAttuale} />
           <IdoneitaCresimaFedele parrocchiaId={parrocchiaAttuale} nomeParrocchia={nomeAttuale} />
         </>
       ) : (
