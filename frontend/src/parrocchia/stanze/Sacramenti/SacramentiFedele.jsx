@@ -2411,11 +2411,17 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
         </section>
       ) : sacramento.id === "cresima" ? (
         <>
-          <section className="ars-sac-dettaglio" style={{background:"#fffaf0",border:"1px solid #d7c39e",borderRadius:16,padding:24,textAlign:"center"}}>
-            <span className="ars-sac-simbolo"><Simbolo tipo="cresima" /></span>
-            <h3>Il Sacramento della Cresima</h3><h4>Prosecuzione del cammino di fede</h4>
-            <p>La Cresima non rappresenta la conclusione del cammino cristiano, ma una nuova tappa nella vita di fede. Attraverso il dono dello Spirito Santo riceviamo la forza e il coraggio di seguire Gesù, di testimoniare il Vangelo e di perseverare nella fede.</p>
-          </section>
+          <section className="ars-sac-dettaglio" style={{background:"#fffaf0",border:"1px solid #d7c39e",borderRadius:16,padding:24,marginBottom:16,textAlign:"center"}}><span className="ars-sac-simbolo"><Simbolo tipo="cresima" /></span><h3>Il Sacramento della Cresima</h3><h4>Prosecuzione del cammino di fede</h4><div style={{borderTop:"1px solid #d7c39e",margin:"18px auto 0",paddingTop:18,maxWidth:760}}>
+          <h4 style={{fontStyle:"italic"}}>Il dono dello Spirito Santo</h4>
+          <p style={{fontStyle:"italic",fontWeight:600}}>«La fede non la viviamo da soli, la viviamo insieme.»</p>
+          <p>La Cresima non rappresenta la conclusione del cammino cristiano, ma una nuova tappa nella vita di fede. Attraverso il dono dello Spirito Santo riceviamo la forza e il coraggio di seguire Gesù, di testimoniare il Vangelo e di perseverare nella fede.</p>
+          <p>Il Santo Padre Leone XIV invita i cresimandi a custodire la gioia dell'incontro con Cristo, a continuare a partecipare alla vita della comunità parrocchiale e a diventare testimoni dell'amore di Dio nelle proprie famiglie, tra gli amici e nella vita quotidiana.</p>
+          <div style={{borderTop:"1px solid #d7c39e",marginTop:18,paddingTop:14}}>
+            <strong>Papa Leone XIV</strong>
+            <p style={{fontSize:"0.9em"}}>Citazione e riflessione dal saluto ai cresimandi dell'Arcidiocesi Metropolitana di Genova — 16 maggio 2026.</p>
+            <a href="https://www.vatican.va/content/leo-xiv/it/speeches/2026/may/documents/20260516-cresimandi-genova.html" target="_blank" rel="noopener noreferrer" style={{color:"#705219",textDecoration:"underline"}}>Leggi il discorso integrale del Santo Padre</a>
+          </div>
+        </div></section>
           <IscrizioniCresima key={`cresima:${parrocchiaAttuale}`} parrocchiaId={parrocchiaAttuale} nomeParrocchia={nomeAttuale} />
           <IdoneitaCresimaFedele parrocchiaId={parrocchiaAttuale} nomeParrocchia={nomeAttuale} />
         </>
