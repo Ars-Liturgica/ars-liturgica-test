@@ -1,4 +1,4 @@
-import IscrizioniCresima, { statoPraticaCresima } from "./IscrizioniCresima";
+import IscrizioniCresima, { statoPraticaCresima, leggiConfigurazioneCresima } from "./IscrizioniCresima";
 import RegistroPresenze from "./RegistroPresenze";
 import CalendarioCatechismo from "./CalendarioCatechismo";
 import VersoPrimaComunione from "./VersoPrimaComunione";
@@ -3375,14 +3375,13 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     async function aggiornaAlert() {
       const sequenza=++richiesta;
       try {
-        const {data:cfg,error:ec}=await supabase.rpc("ars_cresima_configurazione_fedele",{p_parrocchia_id:parrocchiaId});
-        if(ec) throw ec;
+        const cfg=await leggiConfigurazioneCresima(parrocchiaId,true);
         if(!cfg?.anno_pastorale) {if(vivo&&sequenza===richiesta)setAlertCresima(null);return;}
         const {data,error}=await supabase.rpc("ars_cresima_elenco_domande_parroco",{p_parrocchia_id:parrocchiaId,p_anno_pastorale:cfg.anno_pastorale});
         if(error) throw error;
         if(vivo && sequenza===richiesta) {
           const stati=(Array.isArray(data)?data:[]).map(r=>statoPraticaCresima(r,cfg));
-          setAlertCresima({incomplete:stati.filter(s=>s.incompleta).length,rinviabili:stati.filter(s=>!s.incompleta&&s.daIntegrare).length});
+          setAlertCresima({incomplete:stati.filter(s=>s.incompleta).length,rinviabili:stati.filter(s=>s.daIntegrare).length});
         }
       } catch(e) { if(vivo&&sequenza===richiesta) setAlertCresima({errore:true}); }
     }
