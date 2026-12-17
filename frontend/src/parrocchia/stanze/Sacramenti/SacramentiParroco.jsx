@@ -3691,7 +3691,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     setPrivacyModifica(true);
     setPrivacyAnteprima(false);
     setPrivacyMessaggio(tipo === "modello"
-      ? "Modello inserito. Completa i campi tra parentesi quadre prima della pubblicazione."
+      ? (modalitaCresima ? "Modello inserito. Puoi completare, modificare o eliminare liberamente i campi proposti." : "Modello inserito. Completa i campi tra parentesi quadre prima della pubblicazione.")
       : "Scrivi qui il testo della parrocchia oppure incolla quello fornito dalla Diocesi."
     );
   }
@@ -3720,11 +3720,15 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     }
     if (!privacyModifica || privacyOperazione || caricamento) return;
     const testo = privacyTesto.trim();
-    if (testo.length < 300) {
+    if (modalitaCresima && !testo) {
+      setPrivacyMessaggio("Inserisci il testo dell’informativa prima di pubblicarla.");
+      return;
+    }
+    if (!modalitaCresima && testo.length < 300) {
       setPrivacyMessaggio("Il testo è incompleto: compila l'informativa prima di pubblicarla.");
       return;
     }
-    if (/\[[^\]\r\n]+\]/.test(testo)) {
+    if (!modalitaCresima && /\[[^\]\r\n]+\]/.test(testo)) {
       setPrivacyMessaggio("Completa o rimuovi tutti i campi tra parentesi quadre prima di pubblicare.");
       return;
     }
@@ -4090,7 +4094,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
                   onChange={(e) => { privacyModificaRichiesta.current = true; setPrivacyTesto(e.target.value); setPrivacyMessaggio(""); }}
                   placeholder="Scrivi qui la tua informativa oppure incolla quella della Diocesi" />
               </label>
-              <p className="ars-sac-privacy-nota">Prima di pubblicare, controlla che il testo sia completo e adatto alla tua parrocchia. Se utilizzi il modello Ars Liturgica, completa i campi tra parentesi quadre. Le iscrizioni già presentate conserveranno la versione letta al momento dell'invio.</p>
+              <p className="ars-sac-privacy-nota">{modalitaCresima ? "Prima di pubblicare l’informativa, verifica che il testo sia adeguato alle esigenze della tua parrocchia. Puoi completare, modificare o eliminare liberamente i campi proposti. La responsabilità del contenuto pubblicato è della parrocchia. Le iscrizioni già presentate conserveranno la versione letta al momento dell’invio." : "Prima di pubblicare, controlla che il testo sia completo e adatto alla tua parrocchia. Se utilizzi il modello Ars Liturgica, completa i campi tra parentesi quadre. Le iscrizioni già presentate conserveranno la versione letta al momento dell'invio."}</p>
               <div className="ars-sac-privacy-azioni">
                 {privacyModifica && <button type="button" className="ars-sac-conferma"
                   onClick={pubblicaPrivacy} disabled={caricamento || privacyOperazione}>
