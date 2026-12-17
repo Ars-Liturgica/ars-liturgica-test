@@ -101,7 +101,25 @@ const nuovoTipo=()=>"supplementare_"+crypto.randomUUID().replace(/-/g,"");
 const supplementare=t=>String(t).startsWith("supplementare_");
 function AggiungiSupplementare({onAggiungi,disabled}){
  const [nome,setNome]=useState("");
- return <div style={{...PANEL,border:"1px dashed #a67a29"}}><label>Nome o descrizione del documento<input style={INPUT} value={nome} onChange={e=>setNome(e.target.value)} disabled={disabled}/></label><AllegaFile disabled={disabled||!nome.trim()} onChange={e=>{const f=e.target.files?.[0];if(f){onAggiungi(nuovoTipo(),nome.trim(),f);setNome("");}e.target.value="";}}>Aggiungi documento</AllegaFile></div>;
+ const [file,setFile]=useState(null);
+ const [errore,setErrore]=useState("");
+ function seleziona(e){
+  const f=e.target.files?.[0];e.target.value="";
+  if(!f)return;
+  try{verificaFile(f);setFile(f);setNome(f.name.replace(/\.[^.]+$/, "").trim()||f.name);setErrore("");}
+  catch(err){setErrore(indicazioneErrore(err));}
+ }
+ function aggiungi(){
+  if(disabled||!file)return;
+  const descrizione=nome.trim()||file.name.replace(/\.[^.]+$/, "").trim()||file.name;
+  onAggiungi(nuovoTipo(),descrizione,file);
+  setFile(null);setNome("");setErrore("");
+ }
+ return <div style={{...PANEL,border:"1px dashed #a67a29"}}>
+  <AllegaFile disabled={disabled} onChange={seleziona}>{file?"Cambia file":"Aggiungi documento"}</AllegaFile>
+  {file&&<><p>{file.name}</p><label>Nome o descrizione del documento<input style={INPUT} value={nome} onChange={e=>setNome(e.target.value)} disabled={disabled}/></label><p>Il nome è compilato automaticamente. Puoi modificarlo, se lo desideri.</p><Btn disabled={disabled} onClick={aggiungi}>Allega documento</Btn>{" "}<Btn disabled={disabled} onClick={()=>{setFile(null);setNome("");setErrore("");}}>Annulla</Btn></>}
+  {errore&&<p role="alert" style={{color:"#a42b2b"}}>{errore}</p>}
+ </div>;
 }
 function ModuloIdoneita({config,parrocchiaId,nomeParrocchia}){
  const v=config?.modulo_idoneita;
