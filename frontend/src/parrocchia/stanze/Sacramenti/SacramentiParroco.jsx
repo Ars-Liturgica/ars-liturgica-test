@@ -3304,7 +3304,7 @@ function ModuloIdoneitaCresima({ valore, onChange, disabilitato, parrocchiaId, p
   return <section className="ars-sac-intera" style={{border:"1px solid #d7c39e",borderRadius:12,padding:16,margin:"12px 0"}}>
     <h4>{TITOLO_IDONEITA_CRESIMA}</h4>
     <p>{nonRichiesto?"La parrocchia non richiede questo documento.":pdfScelto?"Il nuovo modulo sostituirà quello attuale al salvataggio.":personalizzato?"È in uso il modulo della parrocchia.":"Il modulo è già disponibile alle famiglie."}</p>
-    {!nonRichiesto && !pdfScelto && <p><a href={pdfUrl} target="_blank" rel="noopener noreferrer">Visualizza e stampa il modulo</a></p>}
+    {!nonRichiesto && !pdfScelto && <p><a className="ars-sac-stampa" href={pdfUrl} target="_blank" rel="noopener noreferrer" style={{display:"inline-block",textDecoration:"none"}}>Scarica e stampa il modulo</a></p>}
     <fieldset className="ars-sac-anno" disabled={disabilitato}>
       <legend>Impostazioni del modulo</legend>
       <label className="ars-com-segreteria-spunta"><input type="checkbox" checked={nonRichiesto} onChange={e=>usaStandard(e.target.checked)}/> Documento non richiesto</label>
@@ -3314,8 +3314,10 @@ function ModuloIdoneitaCresima({ valore, onChange, disabilitato, parrocchiaId, p
         {pdfScelto && <p>File selezionato: {pdfScelto.name}</p>}
         {(personalizzato || pdfScelto) && <button type="button" className="ars-sac-stampa" onClick={()=>usaStandard(false)}>Ripristina il modulo iniziale</button>}
       </>}
-      <label>Ulteriore documentazione richiesta<textarea rows={5} value={v.ulteriori_documenti || ""} onChange={e=>cambiaIndicazioni(e.target.value)} placeholder="Indica liberamente gli ulteriori documenti richiesti e le modalità di consegna…" /></label>
-      <p>Campo facoltativo. Le indicazioni saranno visibili alle famiglie dopo il salvataggio. Non bloccano l'iscrizione.</p>
+      <label>Ulteriore documentazione richiesta</label>
+      <p>Se ritieni necessario acquisire ulteriori documenti riguardanti il cresimando, il padrino o la madrina, ad esempio certificati di Battesimo o di Prima Comunione, utilizza lo spazio sottostante per indicare quali documenti richiedere.</p>
+      <textarea aria-label="Ulteriore documentazione richiesta" rows={5} value={v.ulteriori_documenti || ""} onChange={e=>cambiaIndicazioni(e.target.value)} placeholder="Indica qui i documenti richiesti…" />
+      <p>Campo facoltativo. Le richieste saranno visibili alle famiglie dopo il salvataggio e non bloccano l'iscrizione.</p>
     </fieldset>
     {errore && <p role="alert">{errore}</p>}
   </section>;
