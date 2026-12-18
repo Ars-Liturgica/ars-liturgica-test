@@ -3269,9 +3269,38 @@ function ChatGruppoComunione({ gruppo, parrocchiaId, indietro }) {
   </section>;
 }
 
+const TITOLO_IDONEITA_CRESIMA = "Modulo di idoneità – Padrini e madrine";
+const TESTO_IDONEITA_CRESIMA = `Diocesi di ______________________________________
+Parrocchia ______________________________________
+Via __________________________ Comune __________________ CAP ______ Prov. _____
+
+Io sottoscritto/a ________________________________________________
+desiderando fungere da padrino/madrina nella Cresima di
+____________________________________________________________,
+consapevole delle responsabilità che mi assumo davanti a Dio e alla Chiesa,
+
+DICHIARO
+
+1. Di aver compiuto 16 anni di età.
+2. Di non essere genitore del cresimando/a.
+3. Di essere cattolico e di aver ricevuto i Sacramenti del Battesimo, Eucaristia e Cresima.
+4. Di non essere convivente, sposato solo civilmente, o divorziato risposato civilmente.
+5. Di non appartenere ad associazioni o organizzazioni apertamente contrarie alla Chiesa cattolica.
+6. Di non essere sottoposto a nessuna pena canonica legittimamente inflitta o dichiarata (per es. aver chiesto l’abbandono formale della Chiesa cattolica mediante cosiddetto ‘sbattezzo’).
+7. Di conoscere, comprendere e accettare gli impegni che mi assumo accettando questo compito.
+8. Di essere stato scelto da entrambi i genitori, a norma del can. 874 §1, n. 1.
+
+ATTESTAZIONE DEL PARROCO
+
+Il sottoscritto dichiara di non aver nulla in contrario che il/la Sig. ______________________________________________________________,
+domiciliato/a __________________________________________________,
+funga da padrino/madrina in conformità alla richiesta e agli impegni assunti.
+
+È opportuno che i padrini e le madrine, in occasione del rito della Cresima, si accostino ai Sacramenti della Confessione e della Comunione.`;
 const IDONEITA_INIZIALE = {
-  modalita: "da_configurare", titolo: "Dichiarazione di idoneità del padrino o della madrina",
-  testo: "", firma_interessato: true, firma_parroco: true, pdf_percorso: null, pubblicato: false,
+  modalita: "da_configurare", titolo: TITOLO_IDONEITA_CRESIMA,
+  testo: TESTO_IDONEITA_CRESIMA, firma_interessato: true, firma_parroco: true, pdf_percorso: null, pubblicato: false,
+  ulteriori_documenti: "",
 };
 
 function ModuloIdoneitaCresima({ valore, onChange, disabilitato, nomeParrocchia, anno, parrocchiaId, pdfScelto, setPdfScelto }) {
@@ -3316,7 +3345,7 @@ function ModuloIdoneitaCresima({ valore, onChange, disabilitato, nomeParrocchia,
     setErroreStampa(""); w.focus(); w.print();
   }
   return <section className="ars-sac-intera" style={{border:"1px solid #d7c39e",borderRadius:12,padding:16,margin:"12px 0"}}>
-    <h4>Idoneità del padrino o della madrina</h4>
+    <h4>{TITOLO_IDONEITA_CRESIMA}</h4>
     <p>Predisponi il modulo secondo le disposizioni della tua diocesi. La documentazione può essere consegnata dopo l'iscrizione.</p>
     <fieldset className="ars-sac-anno" disabled={disabilitato}>
       <legend>Documentazione richiesta</legend>
@@ -3325,17 +3354,20 @@ function ModuloIdoneitaCresima({ valore, onChange, disabilitato, nomeParrocchia,
         <option value="dichiarazione">Dichiarazione personale di idoneità</option><option value="nessuno">Documento non richiesto</option>
       </select></label>
       {richiesto && <><div style={{margin:"12px 0",padding:12,border:"1px solid #ddd",borderRadius:8}}>
-        <strong>Modello ufficiale della diocesi (PDF)</strong>
+        <strong>Modello della diocesi o della parrocchia (PDF)</strong>
         <p>Allega soltanto il modello in bianco, senza dati personali o firme. Il file è pubblico; un nuovo PDF sostituisce quello precedente al salvataggio, anche se il modulo è in bozza.</p>
         <label>Seleziona PDF (massimo 10 MB)<input type="file" accept="application/pdf,.pdf" onChange={scegliPdf}/></label>
         {pdfScelto && <p>Da caricare al salvataggio: {pdfScelto.name}</p>}
         {pdfUrl && <p><a href={pdfUrl} target="_blank" rel="noopener noreferrer">Apri il PDF attualmente caricato</a></p>}
         {usaPdf && <button type="button" className="ars-sac-stampa" onClick={()=>{setPdfScelto(null);cambia("pdf_percorso",null);}}>Usa il modulo personalizzato invece del PDF</button>}
       </div>{!usaPdf && <><label>Titolo del modulo<input value={v.titolo || ""} onChange={e=>cambia("titolo",e.target.value)} /></label>
-        <label>Testo previsto dalla diocesi<textarea rows={10} value={v.testo || ""} onChange={e=>cambia("testo",e.target.value)} placeholder="Inserisci il testo del modulo diocesano…" /></label>
+        <label>Testo del modulo di idoneità<textarea rows={14} value={v.testo || ""} onChange={e=>cambia("testo",e.target.value)} placeholder="Inserisci il testo del modulo…" /></label>
+        {!v.testo?.trim() && <button type="button" className="ars-sac-stampa" onClick={()=>onChange({...v,titolo:TITOLO_IDONEITA_CRESIMA,testo:TESTO_IDONEITA_CRESIMA,firma_interessato:true,firma_parroco:true,pubblicato:false})}>Inserisci il testo del modulo</button>}
         <label className="ars-com-segreteria-spunta"><input type="checkbox" checked={!!v.firma_interessato} onChange={e=>cambia("firma_interessato",e.target.checked)}/>Spazio per la firma del padrino o della madrina</label>
         <label className="ars-com-segreteria-spunta"><input type="checkbox" checked={!!v.firma_parroco} onChange={e=>cambia("firma_parroco",e.target.checked)}/>Spazio per la firma e il timbro del parroco</label>
       </>}</>}
+      <label>Ulteriore documentazione richiesta<textarea rows={5} value={v.ulteriori_documenti || ""} onChange={e=>cambia("ulteriori_documenti",e.target.value)} placeholder="Indica liberamente gli ulteriori documenti richiesti e le modalità di consegna…" /></label>
+      <p>Campo facoltativo. Le indicazioni saranno visibili alle famiglie quando la configurazione viene pubblicata; non bloccano l’iscrizione. Se non serve il modulo di idoneità, seleziona «Documento non richiesto».</p>
       {v.modalita!=="da_configurare" && <label className="ars-com-segreteria-spunta"><input type="checkbox" checked={!!v.pubblicato} disabled={richiesto && !stampabile && !usaPdf} onChange={e=>cambia("pubblicato",e.target.checked)}/>Pubblica la configurazione nell'area dei fedeli al salvataggio delle impostazioni</label>}
       <p>{v.pubblicato ? "Pubblicazione selezionata" : "Non pubblicato / bozza"}. Per rendere effettive le modifiche usa Salva impostazioni.</p>
     </fieldset>
@@ -3483,7 +3515,16 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
       if (!attivo) return;
       setCaricamento(false);
       if (error) { setMessaggio("Impossibile caricare le impostazioni: " + error.message); return; }
-      if (modalitaCresima) setModuloIdoneita({...IDONEITA_INIZIALE, ...(data?.modulo_idoneita || {})});
+      if (modalitaCresima) {
+        const esistente = data?.modulo_idoneita || {};
+        const prossima = {...IDONEITA_INIZIALE, ...esistente};
+        if ((!esistente.modalita || esistente.modalita === "da_configurare") && !esistente.testo?.trim() && !esistente.pdf_percorso) {
+          prossima.testo = TESTO_IDONEITA_CRESIMA;
+          prossima.titolo = TITOLO_IDONEITA_CRESIMA;
+        }
+        if (prossima.titolo === "Dichiarazione di idoneità del padrino o della madrina") prossima.titolo = TITOLO_IDONEITA_CRESIMA;
+        setModuloIdoneita(prossima);
+      }
       if (data && !modificaRichiesta.current) {
         annoConfiguratoPrecedente.current = data.anno_pastorale;
         setOrariCatechismo(data.orari_catechismo && typeof data.orari_catechismo === "object"
