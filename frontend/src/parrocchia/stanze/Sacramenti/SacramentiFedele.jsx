@@ -34,6 +34,14 @@ const sottocardComunione = [
   { id: "gestione", nome: "Gestione Prima Comunione", descrizione: "Collabora con il parroco nella preparazione e organizzazione delle Prime Comunioni", simbolo: "⚙" },
 ];
 
+// Cresima — navigazione lato fedele (19 dicembre 2026).
+const sottocardCresima = [
+  { id: "iscrizioni", nome: "Iscrizioni e documentazione", descrizione: "Domande e documenti", simbolo: "✎" },
+  { id: "gruppo", nome: "Il mio gruppo", descrizione: "Catechisti e cresimandi", simbolo: "👥" },
+  { id: "pagamenti", nome: "Quote e pagamenti", descrizione: "Contributi e versamenti", simbolo: "€" },
+  { id: "celebrazioni", nome: "Verso la Cresima", descrizione: "Celebrazioni e indicazioni", simbolo: "✝" },
+];
+
 function Simbolo({ tipo }) {
   const comuni = { fill: "none", stroke: "currentColor", strokeWidth: 2.5, strokeLinecap: "round", strokeLinejoin: "round" };
   return (
@@ -2302,7 +2310,7 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
   },[scelto,parrocchiaAttuale,utenteAttuale,sottocardScelta]);
   const puoGestire = gestioneAbilitata?.parrocchia===parrocchiaAttuale && gestioneAbilitata?.utente===utenteAttuale;
   const cardVisibili = sottocardComunione.filter(s=>(s.id!=="presenze" || puoRegistrare) && (s.id!=="gestione" || puoGestire));
-  const sottocard = cardVisibili.find(s => s.id === sottocardScelta);
+  const sottocard = (scelto === "cresima" ? sottocardCresima : cardVisibili).find(s => s.id === sottocardScelta);
   const tornaIndietro = () => {
     if (sottocardScelta) { setSottocardScelta(null); return; }
     if (sacramento) { setScelto(null); return; }
@@ -2318,7 +2326,7 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
     <main className="ars-sacramenti-fedele" style={{ boxSizing: "border-box", width: "100%", minHeight: "100vh", backgroundColor: "#f7f3ed", color: "#243c40", isolation: "isolate" }}>
       <style>{STILE}</style>
       <button type="button" className="ars-sac-indietro" onClick={tornaIndietro}>
-        ← {sottocardScelta ? "Prima Comunione" : sacramento ? "Tutti i Sacramenti" : "Torna alla dashboard"}
+        ← {sottocardScelta ? (scelto === "cresima" ? "Cresima" : "Prima Comunione") : sacramento ? "Tutti i Sacramenti" : "Torna alla dashboard"}
       </button>
       <header className="ars-sac-header">
         <h2>{sottocard ? sottocard.nome : sacramento ? sacramento.nome : "Sacramenti"}</h2>
@@ -2352,7 +2360,7 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
             catechista={puoRegistrare} ruoloVerificato={abilitazionePresenze?.parrocchia === parrocchiaAttuale && abilitazionePresenze?.utente === utenteAttuale}
             onApriQuote={() => setSottocardScelta("pagamenti")} />
         </section>
-      ) : sacramento.id === "cresima" ? (
+      ) : sacramento.id === "cresima" && !sottocard ? (
         <>
           <section className="ars-sac-dettaglio" style={{background:"#fffaf0",border:"1px solid #d7c39e",borderRadius:16,padding:24,marginBottom:16,textAlign:"center"}}><span className="ars-sac-simbolo"><Simbolo tipo="cresima" /></span><h3>Il Sacramento della Cresima</h3><h4>Prosecuzione del cammino di fede</h4><div style={{borderTop:"1px solid #d7c39e",margin:"18px auto 0",paddingTop:18,maxWidth:760}}>
           <h4 style={{fontStyle:"italic"}}>Il dono dello Spirito Santo</h4>
@@ -2365,8 +2373,24 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
             <a href="https://www.vatican.va/content/leo-xiv/it/speeches/2026/may/documents/20260516-cresimandi-genova.html" target="_blank" rel="noopener noreferrer" style={{color:"#705219",textDecoration:"underline"}}>Leggi il discorso integrale del Santo Padre</a>
           </div>
         </div></section>
-          <IscrizioniCresima key={`cresima:${parrocchiaAttuale}`} parrocchiaId={parrocchiaAttuale} nomeParrocchia={nomeAttuale} />
+          <section aria-label="Funzioni Cresima">
+            <div className="ars-sac-griglia ars-sac-griglia-sottocard">
+              {sottocardCresima.map(s => <button type="button" className="ars-sac-card ars-sac-card-sezione" key={s.id}
+                onClick={() => setSottocardScelta(s.id)}>
+                <span className="ars-sac-mini-simbolo" aria-hidden="true">{s.simbolo}</span>
+                <strong>{s.nome}</strong><span className="ars-sac-descrizione">{s.descrizione}</span>
+              </button>)}
+            </div>
+          </section>
         </>
+      ) : sacramento.id === "cresima" && sottocard ? (
+        <section className="ars-sac-pannello" aria-label={sottocard.nome}>
+          {sottocard.id === "iscrizioni" ? (
+            <IscrizioniCresima key={`cresima:${parrocchiaAttuale}`} parrocchiaId={parrocchiaAttuale} nomeParrocchia={nomeAttuale} />
+          ) : (
+            <p>Questa sezione sarà disponibile prossimamente.</p>
+          )}
+        </section>
       ) : (
         <section className="ars-sac-dettaglio">
           <span className="ars-sac-simbolo ars-sac-simbolo-grande" aria-hidden="true"><Simbolo tipo={sacramento.id} /></span>
