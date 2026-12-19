@@ -3487,13 +3487,13 @@ function CatechistiCresimaParroco({ parrocchiaId, gestioneCondivisa = false }) {
         <div className="ars-cres-cat-guida">
           <h5>Il catechista si occuperà di:</h5>
           <ul>
+            <li>Accompagnare i cresimandi nella preparazione spirituale al Sacramento, aiutandoli a comprenderne il significato e a viverlo con consapevolezza.</li>
             <li>Organizzare i gruppi di catechismo e i cresimandi.</li>
             <li>Programmare incontri, ritiri e attività, utilizzando il calendario.</li>
             <li>Registrare e consultare le presenze.</li>
             <li>Collaborare alla preparazione delle celebrazioni.</li>
             <li>Comunicare alle famiglie le informazioni utili al percorso.</li>
           </ul>
-          <p>La nomina riguarda il servizio catechistico. Non conferisce automaticamente la responsabilità amministrativa della Cresima.</p>
         </div>
         <h5>Nomina un catechista</h5>
         <form onSubmit={e => cerca(e, "catechisti")}>
