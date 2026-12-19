@@ -3323,8 +3323,215 @@ function ModuloIdoneitaCresima({ valore, onChange, disabilitato, parrocchiaId, p
   </section>;
 }
 
+// CARD 04 — Cresima: nomine annuali e condivisione della gestione, indipendenti dalla Comunione.
+function CatechistiCresimaParroco({ parrocchiaId, gestioneCondivisa = false }) {
+  const [anno, setAnno] = useState("");
+  const [testoRicerca, setTestoRicerca] = useState("");
+  const [ricerca, setRicerca] = useState("");
+  const [filtro, setFiltro] = useState("");
+  const [quadro, setQuadro] = useState(null);
+  const [deleghe, setDeleghe] = useState(null);
+  const [aggiornamento, setAggiornamento] = useState(0);
+  const [caricamento, setCaricamento] = useState(true);
+  const [occupato, setOccupato] = useState(false);
+  const blocco = useRef(false);
+  const [errore, setErrore] = useState("");
+  const [erroreDeleghe, setErroreDeleghe] = useState("");
+  const [avviso, setAvviso] = useState("");
+
+  useEffect(() => {
+    let attivo = true;
+    setCaricamento(true);
+    (async () => {
+      try {
+        const cfg = await leggiConfigurazioneCresima(parrocchiaId, true);
+        if (!cfg?.anno_pastorale) throw new Error("Configura prima l’anno pastorale della Cresima.");
+        if (attivo) setAnno(cfg.anno_pastorale);
+      } catch (e) {
+        if (attivo) {
+          setErrore(e?.message || "Impossibile leggere l’anno pastorale.");
+          setCaricamento(false);
+        }
+      }
+    })();
+    return () => { attivo = false; };
+  }, [parrocchiaId]);
+
+  useEffect(() => {
+    if (!parrocchiaId || !anno) return;
+    let attivo = true;
+    setCaricamento(true);
+    setErrore("");
+    (async () => {
+      try {
+        const { data, error } = await supabase.rpc("ars_cresima_catechisti_quadro", {
+          p_parrocchia_id: parrocchiaId, p_anno_pastorale: anno, p_ricerca: ricerca
+        });
+        if (error) throw error;
+        if (attivo) setQuadro({
+          catechisti: Array.isArray(data?.catechisti) ? data.catechisti : [],
+          candidati: Array.isArray(data?.candidati) ? data.candidati : []
+        });
+      } catch (e) {
+        if (attivo) { setErrore(e?.message || "Impossibile leggere i catechisti."); setQuadro(null); }
+      } finally {
+        if (attivo) setCaricamento(false);
+      }
+    })();
+    return () => { attivo = false; };
+  }, [parrocchiaId, anno, ricerca, aggiornamento]);
+
+  useEffect(() => {
+    if (!parrocchiaId || gestioneCondivisa) return;
+    let attivo = true;
+    setErroreDeleghe("");
+    (async () => {
+      try {
+        const { data, error } = await supabase.rpc("ars_cresima_condivisioni_elenco", {
+          p_parrocchia_id: parrocchiaId
+        });
+        if (error) throw error;
+        if (attivo) setDeleghe(Array.isArray(data) ? data : []);
+      } catch (e) {
+        if (attivo) {
+          setDeleghe(null);
+          setErroreDeleghe(e?.message || "Impossibile leggere le deleghe.");
+        }
+      }
+    })();
+    return () => { attivo = false; };
+  }, [parrocchiaId, gestioneCondivisa, aggiornamento]);
+
+  const nomeCompleto = p => [p?.cognome, p?.nome].filter(Boolean).join(" ");
+  const normalizza = s => String(s || "").trim().toLocaleLowerCase("it-IT");
+  const catechisti = quadro?.catechisti || [];
+  const candidati = quadro?.candidati || [];
+  const nominati = new Set(catechisti.map(p => p.persona_parrocchia_id));
+  const conDeleghe = new Set((deleghe || []).filter(p => p.gestione_condivisa === true).map(p => p.persona_parrocchia_id));
+  const puoCondividere = !gestioneCondivisa && deleghe !== null;
+  const disabilitato = caricamento || occupato;
+
+  function cerca(e) {
+    e.preventDefault();
+    setAvviso("");
+    setRicerca(testoRicerca.trim());
+    setAggiornamento(v => v + 1);
+  }
+
+  async function nomina(persona, operazione) {
+    if (disabilitato || blocco.current) return;
+    blocco.current = true;
+    setOccupato(true); setErrore(""); setAvviso("");
+    try {
+      const { data, error } = await supabase.rpc("ars_cresima_catechisti_salva", {
+        p_parrocchia_id: parrocchiaId,
+        p_anno_pastorale: anno,
+        p_persona_parrocchia_id: persona.persona_parrocchia_id,
+        p_operazione: operazione
+      });
+      if (error || !data?.ok) throw error || new Error("Operazione non completata.");
+      setAvviso(operazione === "nomina" ? "Nomina registrata." : "Nomina revocata.");
+      setAggiornamento(v => v + 1);
+    } catch (e) { setErrore(e?.message || "Impossibile completare l’operazione."); }
+    finally { blocco.current = false; setOccupato(false); }
+  }
+
+  async function cambiaDelega(persona, consentito) {
+    if (disabilitato || !puoCondividere || blocco.current) return;
+    blocco.current = true;
+    setOccupato(true); setErroreDeleghe(""); setAvviso("");
+    try {
+      const { data, error } = await supabase.rpc("ars_cresima_condividi_gestione", {
+        p_parrocchia_id: parrocchiaId,
+        p_persona_parrocchia_id: persona.persona_parrocchia_id,
+        p_consentito: consentito
+      });
+      if (error || !data?.ok) throw error || new Error("Delega non aggiornata.");
+      setAvviso(consentito ? "Delega alla gestione della Cresima conferita." : "Delega revocata.");
+      setAggiornamento(v => v + 1);
+    } catch (e) { setErroreDeleghe(e?.message || "Impossibile aggiornare la delega."); }
+    finally { blocco.current = false; setOccupato(false); }
+  }
+
+  const azioni = {display:"flex", gap:8, flexWrap:"wrap", marginTop:8};
+  const elencoRiga = {border:"1px solid #e4d8c6", background:"#fffdf8", borderRadius:9, padding:10, margin:"8px 0"};
+  const delegaAttiva = p => conDeleghe.has(p.persona_parrocchia_id);
+  const pulsanteDelega = p => puoCondividere && (
+    delegaAttiva(p)
+      ? <button type="button" className="ars-sac-azione ars-sac-azione-chiara" disabled={disabilitato} onClick={() => cambiaDelega(p, false)}>Revoca delega</button>
+      : p.account_associato && <button type="button" className="ars-sac-azione ars-sac-azione-chiara" disabled={disabilitato} onClick={() => cambiaDelega(p, true)}>Delega la gestione</button>
+  );
+
+  return <section className="ars-sac-pannello ars-com-catechisti ars-cres-cat" aria-label="Catechisti della Cresima">
+    <h3>Catechisti della Cresima</h3>
+    {anno && <p>Anno pastorale: <strong>{anno}</strong></p>}
+    <details className="ars-com-cat-guida">
+      <summary>Come utilizzare questa pagina</summary>
+      <p>Cerca una persona nella comunità e seleziona «Nomina catechista». Le nomine sono autonome rispetto alla Prima Comunione e non richiedono gruppi già costituiti.</p>
+      {!gestioneCondivisa && <p>La delega alla gestione della Cresima è una scelta distinta dalla nomina: puoi conferirla a una persona di fiducia con account associato oppure revocarla. Le deleghe generali della parrocchia restano valide.</p>}
+    </details>
+    {caricamento && <p role="status">Caricamento…</p>}
+    {errore && <p role="alert" className="ars-com-cat-errore">{errore}{anno && <button type="button" disabled={disabilitato} onClick={() => setAggiornamento(v => v + 1)}>Riprova</button>}</p>}
+    {erroreDeleghe && <p role="alert" className="ars-com-cat-errore">{erroreDeleghe}</p>}
+    {avviso && <p role="status" className="ars-com-cat-successo">{avviso}</p>}
+    {anno && <div className="ars-com-cat-colonne">
+      <aside className="ars-com-cat-elenco">
+        <h4>Catechisti nominati</h4>
+        <label className="ars-com-cat-campo">Cerca nell’elenco
+          <input type="search" value={filtro} onChange={e => setFiltro(e.target.value)} placeholder="Nome o cognome" />
+        </label>
+        {catechisti.filter(p => normalizza(nomeCompleto(p)).includes(normalizza(filtro))).map(p => <div key={p.persona_parrocchia_id} style={elencoRiga}>
+          <strong>{nomeCompleto(p)}</strong>
+          {puoCondividere && delegaAttiva(p) && <p>Delegato alla gestione</p>}
+          <div style={azioni}>
+            <button type="button" className="ars-sac-azione ars-sac-azione-chiara" disabled={disabilitato} onClick={() => nomina(p, "revoca")}>Revoca nomina</button>
+            {pulsanteDelega(p)}
+          </div>
+        </div>)}
+        {quadro && !catechisti.length && <p>Nessun catechista ancora nominato.</p>}
+        {quadro && catechisti.length > 0 && !catechisti.some(p => normalizza(nomeCompleto(p)).includes(normalizza(filtro))) && <p>Nessun nominativo trovato.</p>}
+      </aside>
+
+      <div className="ars-com-cat-dettaglio">
+        <h4>Cerca una persona nella comunità</h4>
+        <form onSubmit={cerca}>
+          <label className="ars-com-cat-campo">Nome o cognome
+            <input type="search" value={testoRicerca} onChange={e => setTestoRicerca(e.target.value)} placeholder="Scrivi un nominativo" disabled={occupato} />
+          </label>
+          <div style={azioni}>
+            <button type="submit" className="ars-sac-azione" disabled={disabilitato || !testoRicerca.trim()}>Cerca</button>
+            {ricerca && <button type="button" className="ars-sac-azione ars-sac-azione-chiara" disabled={disabilitato} onClick={() => {setTestoRicerca(""); setRicerca("");}}>Svuota ricerca</button>}
+          </div>
+        </form>
+        {!caricamento && !errore && ricerca && !candidati.length && <p>Nessun nominativo trovato.</p>}
+        {ricerca && !caricamento && candidati.map(p => <div key={p.persona_parrocchia_id} style={elencoRiga}>
+          <strong>{nomeCompleto(p)}</strong>
+          {puoCondividere && !p.account_associato && <p style={{fontSize:".88rem"}}>Account non associato: è possibile nominare il catechista, ma non conferire la delega.</p>}
+          {puoCondividere && delegaAttiva(p) && <p>Delegato alla gestione</p>}
+          <div style={azioni}>
+            {nominati.has(p.persona_parrocchia_id) ? <span>Catechista già nominato</span>
+              : <button type="button" className="ars-sac-azione" disabled={disabilitato} onClick={() => nomina(p, "nomina")}>Nomina catechista</button>}
+            {pulsanteDelega(p)}
+          </div>
+        </div>)}
+
+        {puoCondividere && <fieldset>
+          <legend>Deleghe alla gestione della Cresima</legend>
+          <p>Le deleghe specifiche sono indipendenti dalla nomina e dall’anno pastorale.</p>
+          {(deleghe || []).filter(p => p.gestione_condivisa === true).map(p => <div key={p.persona_parrocchia_id} style={elencoRiga}>
+            <strong>{nomeCompleto(p)}</strong>
+            <div style={azioni}>{pulsanteDelega(p)}</div>
+          </div>)}
+          {!deleghe.some(p => p.gestione_condivisa === true) && <p>Nessuna delega specifica conferita.</p>}
+        </fieldset>}
+      </div>
+    </div>}
+  </section>;
+}
+
 const sezioniCresima = sezioniComunione.map(s => ({ ...s,
   ...(s.id === "celebrazioni" ? {nome:"Verso la Cresima"} : {}),
+  ...(s.id === "catechisti" ? {descrizione:"Nomine e deleghe alla gestione"} : {}),
   ...(s.id === "registro" ? {nome:"Registro delle Cresime",descrizione:"Consultazione, archivio e stampa delle Cresime"} : {}),
   ...(s.id === "iscrizioni" ? {nome:"Iscrizioni e documentazione",descrizione:"Nuove iscrizioni, rinnovi e prosecuzione del cammino di fede"} : {})
 }));
@@ -3825,7 +4032,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
         </div>
       )}
       <button type="button" className="ars-sac-indietro" onClick={indietro}>
-        ← {sezione ? nomeSacramento : gestioneCondivisa ? "Torna alla Prima Comunione" : sacramento ? "Tutti i Sacramenti" : "Torna alla dashboard"}
+        ← {sezione ? nomeSacramento : gestioneCondivisa ? (modalitaCresima ? "Torna alla Cresima" : "Torna alla Prima Comunione") : sacramento ? "Tutti i Sacramenti" : "Torna alla dashboard"}
       </button>
       <header className="ars-sac-header">
         <h2>{sacramento ? sacramento.nome : "Sacramenti"}</h2>
@@ -3864,7 +4071,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
         <div className="ars-sac-griglia ars-sac-griglia-sezioni">
           {sezioni.map((s, i) => (
             <button type="button" key={s.id} className="ars-sac-card ars-sac-card-sezione"
-              disabled={modalitaCresima && !["impostazioni", "quote", "iscrizioni"].includes(s.id)} onClick={() => { setSezione(s.id); setMessaggio(""); }}>
+              disabled={modalitaCresima && !["impostazioni", "quote", "iscrizioni", "catechisti"].includes(s.id)} onClick={() => { setSezione(s.id); setMessaggio(""); }}>
               <span className="ars-sac-numero">{String(i + 1).padStart(2, "0")}</span>
               {!modalitaCresima && s.id === "registro" && <img src="/registro-prime-comunioni.webp" alt="" style={{width:100,maxWidth:"100%",height:132,objectFit:"contain",borderRadius:5}} />}
               <strong>{s.nome}</strong>
@@ -3873,7 +4080,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
               {modalitaCresima && s.id === "iscrizioni" && alertCresima?.rinviabili > 0 && <span style={{color:"#805915",fontWeight:600}}>{alertCresima.rinviabili} da integrare durante il percorso</span>}
               {modalitaCresima && s.id === "iscrizioni" && alertCresima?.errore && <span style={{color:"#805915"}}>Contatore non disponibile</span>}
               {s.id === "impostazioni" && <span className="ars-sac-etichetta">Prima fase</span>}
-              {modalitaCresima && !["impostazioni", "quote", "iscrizioni"].includes(s.id) && <span className="ars-sac-etichetta">In preparazione</span>}
+              {modalitaCresima && !["impostazioni", "quote", "iscrizioni", "catechisti"].includes(s.id) && <span className="ars-sac-etichetta">In preparazione</span>}
             </button>
           ))}
         </div></>
@@ -4101,6 +4308,8 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
         <QuoteCresimaParroco key={`cresima:${parrocchiaId}`} parrocchiaId={parrocchiaId} annoAttivo={impostazioni.anno} nomeParrocchia={nomeParrocchia} />
       ) : modalitaCresima && sezione === "iscrizioni" ? (
         <IscrizioniCresima key={`cresima-iscrizioni:${parrocchiaId}`} gestore parrocchiaId={parrocchiaId} nomeParrocchia={nomeParrocchia} annoAttivo={impostazioni.anno} />
+      ) : modalitaCresima && sezione === "catechisti" ? (
+        <CatechistiCresimaParroco key={`catechisti-cresima:${parrocchiaId}`} parrocchiaId={parrocchiaId} gestioneCondivisa={gestioneCondivisa} />
       ) : modalitaCresima ? (
         <section className="ars-sac-dettaglio"><p>Questa funzione della Cresima è in preparazione.</p></section>
       ) : sezione === "catechisti" ? (
@@ -4136,6 +4345,12 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
 }
 
 const STILE = `
+/* Card 04 Cresima: pulsanti coerenti con le schede esistenti. */
+.ars-cres-cat .ars-sac-azione{border:1px solid #a67a29;border-radius:9px;background:#a67a29;color:white;padding:9px 12px;font:inherit;font-weight:650;cursor:pointer}
+.ars-cres-cat .ars-sac-azione-chiara{background:#fffdf8;color:#795a24}
+.ars-cres-cat .ars-sac-azione:disabled{opacity:.55;cursor:not-allowed}
+.ars-cres-cat .ars-com-cat-elenco h4{margin:0 0 12px;font:700 1.18rem Georgia,serif;color:#274d59}
+
 
 /* Attività del catechismo: schede compatte e allegre senza appesantire la chat. */
 .ars-idee-sezione{max-width:960px;margin:12px auto;color:#2f3c4a}
