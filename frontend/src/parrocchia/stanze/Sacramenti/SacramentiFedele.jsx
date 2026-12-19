@@ -2310,7 +2310,36 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
   },[scelto,parrocchiaAttuale,utenteAttuale,sottocardScelta]);
   const puoGestire = gestioneAbilitata?.parrocchia===parrocchiaAttuale && gestioneAbilitata?.utente===utenteAttuale;
   const cardVisibili = sottocardComunione.filter(s=>(s.id!=="presenze" || puoRegistrare) && (s.id!=="gestione" || puoGestire));
-  const sottocard = (scelto === "cresima" ? sottocardCresima : cardVisibili).find(s => s.id === sottocardScelta);
+  // Delega Cresima: stesso modello di navigazione della gestione Prima Comunione.
+  const [gestioneCresimaAbilitata, setGestioneCresimaAbilitata] = useState(null);
+  useEffect(() => {
+    let attivo = true;
+    let richiesta = 0;
+    setGestioneCresimaAbilitata(null);
+    if (scelto !== "cresima" || !parrocchiaAttuale || !utenteAttuale) return;
+    async function verifica() {
+      const sequenza = ++richiesta;
+      try {
+        const { data: identita, error: erroreIdentita } = await supabase.rpc("ars_utente_corrente_id");
+        if (erroreIdentita || identita !== utenteAttuale) {
+          if (attivo && sequenza === richiesta) setGestioneCresimaAbilitata(null);
+          return;
+        }
+        const { data, error } = await supabase.rpc("ars_puo_gestire_cresima", {p_parrocchia_id: parrocchiaAttuale});
+        if (attivo && sequenza === richiesta) setGestioneCresimaAbilitata(!error && data === true ? {parrocchia: parrocchiaAttuale, utente: utenteAttuale} : null);
+      } catch (e) {
+        if (attivo && sequenza === richiesta) setGestioneCresimaAbilitata(null);
+      }
+    }
+    verifica();
+    window.addEventListener("focus", verifica);
+    return () => { attivo = false; window.removeEventListener("focus", verifica); };
+  }, [scelto, parrocchiaAttuale, utenteAttuale]);
+  const puoGestireCresima = gestioneCresimaAbilitata?.parrocchia === parrocchiaAttuale && gestioneCresimaAbilitata?.utente === utenteAttuale;
+  const cardCresimaVisibili = puoGestireCresima
+    ? [...sottocardCresima, {id:"gestione", nome:"Gestione Cresima", descrizione:"Collabora con il parroco nella gestione della Cresima", simbolo:"⚙"}]
+    : sottocardCresima;
+  const sottocard = (scelto === "cresima" ? cardCresimaVisibili : cardVisibili).find(s => s.id === sottocardScelta);
   const tornaIndietro = () => {
     if (sottocardScelta) { setSottocardScelta(null); return; }
     if (sacramento) { setScelto(null); return; }
@@ -2320,6 +2349,11 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
   if(scelto==="comunione" && sottocardScelta==="gestione" && puoGestire) {
     return <React.Suspense fallback={<p role="status">Apertura gestione Prima Comunione…</p>}>
       <GestionePrimaComunioneCondivisa gestioneCondivisa parrocchiaId={parrocchiaAttuale} nomeParrocchia={nomeAttuale} tornaDashboard={()=>setSottocardScelta(null)} />
+    </React.Suspense>;
+  }
+  if (scelto === "cresima" && sottocardScelta === "gestione" && puoGestireCresima) {
+    return <React.Suspense fallback={<p role="status">Apertura gestione Cresima…</p>}>
+      <GestionePrimaComunioneCondivisa key={`gestione-cresima:${parrocchiaAttuale}:${utenteAttuale}`} modalitaCresima gestioneCondivisa parrocchiaId={parrocchiaAttuale} nomeParrocchia={nomeAttuale} tornaDashboard={() => setSottocardScelta(null)} />
     </React.Suspense>;
   }
   return (
@@ -2375,7 +2409,7 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
         </div></section>
           <section aria-label="Funzioni Cresima">
             <div className="ars-sac-griglia ars-sac-griglia-sottocard">
-              {sottocardCresima.map(s => <button type="button" className="ars-sac-card ars-sac-card-sezione" key={s.id}
+              {cardCresimaVisibili.map(s => <button type="button" className="ars-sac-card ars-sac-card-sezione" key={s.id}
                 onClick={() => setSottocardScelta(s.id)}>
                 <span className="ars-sac-mini-simbolo" aria-hidden="true">{s.simbolo}</span>
                 <strong>{s.nome}</strong><span className="ars-sac-descrizione">{s.descrizione}</span>
