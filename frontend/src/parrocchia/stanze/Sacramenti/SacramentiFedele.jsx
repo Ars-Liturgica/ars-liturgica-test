@@ -42,6 +42,14 @@ const sottocardCresima = [
   { id: "celebrazioni", nome: "Verso la Cresima", descrizione: "Celebrazioni e indicazioni", simbolo: "✝" },
 ];
 
+// Area operativa dei catechisti della Cresima (funzioni attivate progressivamente).
+const funzioniServizioCresima = [
+  { id: "gruppi", nome: "Gruppi di catechismo", descrizione: "Organizzazione dei gruppi e dei cresimandi", simbolo: "👥" },
+  { id: "incontri", nome: "Calendario e incontri", descrizione: "Appuntamenti, ritiri e attività", simbolo: "▦" },
+  { id: "presenze", nome: "Registro presenze", descrizione: "Appello e storico degli incontri", simbolo: "☑" },
+  { id: "celebrazioni", nome: "Verso la Cresima", descrizione: "Preparazione delle celebrazioni", simbolo: "✝" },
+];
+
 function Simbolo({ tipo }) {
   const comuni = { fill: "none", stroke: "currentColor", strokeWidth: 2.5, strokeLinecap: "round", strokeLinejoin: "round" };
   return (
@@ -2312,23 +2320,40 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
   const cardVisibili = sottocardComunione.filter(s=>(s.id!=="presenze" || puoRegistrare) && (s.id!=="gestione" || puoGestire));
   // Delega Cresima: stesso modello di navigazione della gestione Prima Comunione.
   const [gestioneCresimaAbilitata, setGestioneCresimaAbilitata] = useState(null);
+  const [servizioCresimaAbilitato, setServizioCresimaAbilitato] = useState(null);
+  const [servizioCresimaSezione, setServizioCresimaSezione] = useState(null);
   useEffect(() => {
     let attivo = true;
     let richiesta = 0;
     setGestioneCresimaAbilitata(null);
+    setServizioCresimaAbilitato(null);
+    setServizioCresimaSezione(null);
     if (scelto !== "cresima" || !parrocchiaAttuale || !utenteAttuale) return;
     async function verifica() {
       const sequenza = ++richiesta;
       try {
         const { data: identita, error: erroreIdentita } = await supabase.rpc("ars_utente_corrente_id");
         if (erroreIdentita || identita !== utenteAttuale) {
-          if (attivo && sequenza === richiesta) setGestioneCresimaAbilitata(null);
+          if (attivo && sequenza === richiesta) {
+            setGestioneCresimaAbilitata(null);
+            setServizioCresimaAbilitato(null);
+          }
           return;
         }
-        const { data, error } = await supabase.rpc("ars_puo_gestire_cresima", {p_parrocchia_id: parrocchiaAttuale});
-        if (attivo && sequenza === richiesta) setGestioneCresimaAbilitata(!error && data === true ? {parrocchia: parrocchiaAttuale, utente: utenteAttuale} : null);
+        const [gestione, servizio] = await Promise.allSettled([
+          supabase.rpc("ars_puo_gestire_cresima", {p_parrocchia_id: parrocchiaAttuale}),
+          supabase.rpc("ars_cresima_sono_catechista", {p_parrocchia_id: parrocchiaAttuale})
+        ]);
+        if (attivo && sequenza === richiesta) {
+          const contesto = {parrocchia: parrocchiaAttuale, utente: utenteAttuale};
+          setGestioneCresimaAbilitata(gestione.status === "fulfilled" && !gestione.value.error && gestione.value.data === true ? contesto : null);
+          setServizioCresimaAbilitato(servizio.status === "fulfilled" && !servizio.value.error && servizio.value.data === true ? contesto : null);
+        }
       } catch (e) {
-        if (attivo && sequenza === richiesta) setGestioneCresimaAbilitata(null);
+        if (attivo && sequenza === richiesta) {
+          setGestioneCresimaAbilitata(null);
+          setServizioCresimaAbilitato(null);
+        }
       }
     }
     verifica();
@@ -2336,12 +2361,18 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
     return () => { attivo = false; window.removeEventListener("focus", verifica); };
   }, [scelto, parrocchiaAttuale, utenteAttuale]);
   const puoGestireCresima = gestioneCresimaAbilitata?.parrocchia === parrocchiaAttuale && gestioneCresimaAbilitata?.utente === utenteAttuale;
+  const puoServireCresima = servizioCresimaAbilitato?.parrocchia === parrocchiaAttuale && servizioCresimaAbilitato?.utente === utenteAttuale;
   const cardCresimaVisibili = puoGestireCresima
     ? [...sottocardCresima, {id:"gestione", nome:"Gestione Cresima", descrizione:"Collabora con il parroco nella gestione della Cresima", simbolo:"⚙"}]
-    : sottocardCresima;
+    : puoServireCresima
+      ? [...sottocardCresima, {id:"servizio", nome:"Servizio di catechista", descrizione:"Gruppi, incontri, presenze e celebrazioni", simbolo:"👥"}]
+      : sottocardCresima;
   const sottocard = (scelto === "cresima" ? cardCresimaVisibili : cardVisibili).find(s => s.id === sottocardScelta);
+  const servizioCresimaAttivo = scelto === "cresima" && sottocard?.id === "servizio" && puoServireCresima;
+  const funzioneServizioAttiva = servizioCresimaAttivo ? funzioniServizioCresima.find(s => s.id === servizioCresimaSezione) : null;
   const tornaIndietro = () => {
-    if (sottocardScelta) { setSottocardScelta(null); return; }
+    if (funzioneServizioAttiva) { setServizioCresimaSezione(null); return; }
+    if (sottocardScelta) { setSottocardScelta(null); setServizioCresimaSezione(null); return; }
     if (sacramento) { setScelto(null); return; }
     tornaDashboard?.();
   };
@@ -2360,11 +2391,11 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
     <main className="ars-sacramenti-fedele" style={{ boxSizing: "border-box", width: "100%", minHeight: "100vh", backgroundColor: "#f7f3ed", color: "#243c40", isolation: "isolate" }}>
       <style>{STILE}</style>
       <button type="button" className="ars-sac-indietro" onClick={tornaIndietro}>
-        ← {sottocardScelta ? (scelto === "cresima" ? "Cresima" : "Prima Comunione") : sacramento ? "Tutti i Sacramenti" : "Torna alla dashboard"}
+        ← {funzioneServizioAttiva ? "Servizio di catechista" : sottocardScelta ? (scelto === "cresima" ? "Cresima" : "Prima Comunione") : sacramento ? "Tutti i Sacramenti" : "Torna alla dashboard"}
       </button>
       <header className="ars-sac-header">
-        <h2>{sottocard ? sottocard.nome : sacramento ? sacramento.nome : "Sacramenti"}</h2>
-        <p>{sottocard ? sottocard.descrizione : sacramento ? sacramento.descrizione : "Battesimo, Prima Comunione, Cresima e Matrimonio"}</p>
+        <h2>{funzioneServizioAttiva ? funzioneServizioAttiva.nome : sottocard ? sottocard.nome : sacramento ? sacramento.nome : "Sacramenti"}</h2>
+        <p>{funzioneServizioAttiva ? funzioneServizioAttiva.descrizione : sottocard ? sottocard.descrizione : sacramento ? sacramento.descrizione : "Battesimo, Prima Comunione, Cresima e Matrimonio"}</p>
       </header>
       {!sacramento ? (
         <div className="ars-sac-griglia">
@@ -2417,6 +2448,21 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
             </div>
           </section>
         </>
+      ) : servizioCresimaAttivo && !funzioneServizioAttiva ? (
+        <section aria-label="Strumenti del catechista della Cresima">
+          <div className="ars-sac-griglia ars-sac-griglia-sottocard">
+            {funzioniServizioCresima.map(s => <button type="button" className="ars-sac-card ars-sac-card-sezione" key={s.id}
+              onClick={() => setServizioCresimaSezione(s.id)}>
+              <span className="ars-sac-mini-simbolo" aria-hidden="true">{s.simbolo}</span>
+              <strong>{s.nome}</strong>
+              <span className="ars-sac-descrizione">{s.descrizione}</span>
+            </button>)}
+          </div>
+        </section>
+      ) : servizioCresimaAttivo && funzioneServizioAttiva ? (
+        <section className="ars-sac-pannello" aria-label={funzioneServizioAttiva.nome}>
+          <p>Questa funzione sarà disponibile prossimamente.</p>
+        </section>
       ) : sacramento.id === "cresima" && sottocard ? (
         <section className="ars-sac-pannello" aria-label={sottocard.nome}>
           {sottocard.id === "iscrizioni" ? (
