@@ -1353,7 +1353,7 @@ const METODI_RIMBORSO_COMUNIONE = [
 ];
 const euroComunione = (v) => new Intl.NumberFormat("it-IT", {style:"currency",currency:"EUR"}).format(Number(v || 0));
 // Consultazione delle posizioni annuali: usa la contabilità esistente, senza scritture.
-function SituazioneEconomicaComunione({ parrocchiaId, anno, nomeParrocchia, onGestisciPagamenti, tornaDashboard }) {
+function SituazioneEconomicaComunione({ parrocchiaId, anno, nomeParrocchia, onGestisciPagamenti, tornaDashboard, gestioneCondivisa = false }) {
   const [riepilogo, setRiepilogo] = useState(null);
   const [caricamento, setCaricamento] = useState(true);
   const [errore, setErrore] = useState("");
@@ -1465,7 +1465,7 @@ function SituazioneEconomicaComunione({ parrocchiaId, anno, nomeParrocchia, onGe
         </table>
       </div> : <p>Nessun iscritto per questo anno catechistico.</p>}
     </>}
-    <div className="ars-com-economica-collegamento">
+    {!gestioneCondivisa && <div className="ars-com-economica-collegamento">
       <p>Registra gli incassi e consulta il bilancio di <strong>«Prima Comunione {anno}»</strong> direttamente dalla gestione economica dell’attività.</p>
       <p>Gli incassi, le spese e i rimborsi di questa attività confluiscono nel bilancio generale della parrocchia.</p>
       {typeof onGestisciPagamenti === "function" ?
@@ -1473,11 +1473,11 @@ function SituazioneEconomicaComunione({ parrocchiaId, anno, nomeParrocchia, onGe
         : typeof tornaDashboard === "function" ?
           <button type="button" className="ars-sac-conferma" onClick={() => tornaDashboard()}>Vai alla dashboard del parroco</button>
           : null}
-    </div>
+    </div>}
   </section>;
 }
 
-function QuoteComunioneParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGestisciPagamenti, tornaDashboard, sezioneIniziale = "quote" }) {
+function QuoteComunioneParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGestisciPagamenti, tornaDashboard, sezioneIniziale = "quote", gestioneCondivisa = false }) {
   const [config, setConfig] = useState(null);
   const [quote, setQuote] = useState({});
   const [modalitaScelta, setModalitaScelta] = useState("quota_stabilita");
@@ -1500,7 +1500,9 @@ function QuoteComunioneParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGes
     setConfig(null); setRimborsi([]);
     (async () => {
       try {
-        const {data, error} = await supabase.from("ars_comunione_impostazioni")
+        const {data, error} = gestioneCondivisa
+          ? await supabase.rpc("ars_comunione_impostazioni_gestione", {p_parrocchia_id:parrocchiaId,p_operazione:"leggi"})
+          : await supabase.from("ars_comunione_impostazioni")
           .select("anno_pastorale,durata,quota_anno_1,quota_anno_2,quota_anno_3,modalita_contribuzione")
           .eq("parrocchia_id", parrocchiaId).maybeSingle();
         if (!vivo) return;
@@ -1509,6 +1511,7 @@ function QuoteComunioneParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGes
         setModalitaScelta(data.modalita_contribuzione || "quota_stabilita");
         setQuote(Object.fromEntries([1,2,3].map(n => [n, data[`quota_anno_${n}`] == null ? "" : String(data[`quota_anno_${n}`])])));
         setMotivi({});
+        if (gestioneCondivisa) return;
         const elenco = await supabase.rpc("ars_comunione_elenco_rimborsi", {p_parrocchia_id:parrocchiaId,p_anno_pastorale:data.anno_pastorale});
         if (!vivo) return;
         if (elenco.error || !Array.isArray(elenco.data)) setErroreRimborsi(elenco.error?.message || "Elenco rimborsi non disponibile.");
@@ -1517,7 +1520,7 @@ function QuoteComunioneParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGes
       finally { if (vivo) setCaricamento(false); }
     })();
     return () => { vivo = false; };
-  }, [parrocchiaId, annoAttivo, aggiorna]);
+  }, [parrocchiaId, annoAttivo, aggiorna, gestioneCondivisa]);
 
   async function salvaModalitaContribuzione() {
     if (blocco.current || !config ||
@@ -1626,7 +1629,7 @@ function QuoteComunioneParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGes
     <h3>Quote e iscrizioni</h3>
     <p>Prima Comunione {config?.anno_pastorale || annoAttivo}</p>
     <div className="ars-com-sottocard-grid ars-com-quote-sottocard" role="group" aria-label="Gestione economica">
-      {[["quote","Quote annuali","Definisci la quota per ogni anno"],["situazione","Situazione economica degli iscritti","Versamenti, acconti, saldi e quote da pagare"],["rimborsi","Iscrizioni annullate e rimborsi","Restituzioni e ricevute"]].map(([id,titolo,descrizione])=><button key={id} type="button" disabled={Boolean(occupato)} className={`ars-com-sottocard ${sezione===id?"ars-com-sottocard-attiva":""}`} onClick={()=>{setSezione(id);setMessaggio("");}}><strong>{titolo}</strong><span>{descrizione}</span></button>)}
+      {[["quote","Quote annuali","Definisci la quota per ogni anno"],["situazione","Situazione economica degli iscritti","Versamenti, acconti, saldi e quote da pagare"],["rimborsi","Iscrizioni annullate e rimborsi","Restituzioni e ricevute"]].filter(([id]) => !gestioneCondivisa || id !== "rimborsi").map(([id,titolo,descrizione])=><button key={id} type="button" disabled={Boolean(occupato)} className={`ars-com-sottocard ${sezione===id?"ars-com-sottocard-attiva":""}`} onClick={()=>{setSezione(id);setMessaggio("");}}><strong>{titolo}</strong><span>{descrizione}</span></button>)}
     </div>
     {messaggio&&<p role="status" className="ars-com-messaggio-documenti">{messaggio}</p>}
     {caricamento?<p role="status">Caricamento…</p>:errore?<p role="alert" className="ars-com-errore-iscrizioni">{errore}</p>:sezione==="quote"?<>
@@ -1682,7 +1685,7 @@ function QuoteComunioneParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGes
       })}
     </>:sezione==="situazione"?<SituazioneEconomicaComunione key={`${parrocchiaId}:${config.anno_pastorale}`}
       parrocchiaId={parrocchiaId} anno={config.anno_pastorale} nomeParrocchia={nomeParrocchia}
-      onGestisciPagamenti={onGestisciPagamenti} tornaDashboard={tornaDashboard} />:<>
+      onGestisciPagamenti={onGestisciPagamenti} tornaDashboard={tornaDashboard} gestioneCondivisa={gestioneCondivisa} />:<>
       <h4>Iscrizioni annullate e rimborsi</h4>
       <p>Al momento della restituzione del denaro, premi «Rimborsa e stampa ricevuta».</p>
       {erroreRimborsi?<p role="alert" className="ars-com-errore-iscrizioni">{erroreRimborsi}</p>:!rimborsi.length?<p>Nessuna iscrizione annullata per questo anno.</p>:
@@ -1734,7 +1737,7 @@ function RicevutaRimborsoComunione({riga,documenti}) {
 }
 
 
-function SituazioneEconomicaCresima({ parrocchiaId, anno, nomeParrocchia, onGestisciPagamenti, tornaDashboard }) {
+function SituazioneEconomicaCresima({ parrocchiaId, anno, nomeParrocchia, onGestisciPagamenti, tornaDashboard, gestioneCondivisa = false }) {
   const [riepilogo, setRiepilogo] = useState(null);
   const [caricamento, setCaricamento] = useState(true);
   const [errore, setErrore] = useState("");
@@ -1846,15 +1849,15 @@ function SituazioneEconomicaCresima({ parrocchiaId, anno, nomeParrocchia, onGest
         </table>
       </div> : <p>Nessun iscritto per questo anno catechistico.</p>}
     </>}
-    <div className="ars-com-economica-collegamento">
+    {!gestioneCondivisa && <div className="ars-com-economica-collegamento">
       <p>Registra gli incassi e consulta il bilancio di <strong>«Cresima {anno}»</strong> direttamente dalla gestione economica dell’attività.</p>
       <p>Gli incassi, le spese e i rimborsi di questa attività confluiscono nel bilancio generale della parrocchia.</p>
       <p>Il collegamento diretto alla gestione dei pagamenti Cresima sarà attivato dopo l’adattamento della pagina contabile generale.</p>
-    </div>
+    </div>}
   </section>;
 }
 
-function QuoteCresimaParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGestisciPagamenti, tornaDashboard, sezioneIniziale = "quote" }) {
+function QuoteCresimaParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGestisciPagamenti, tornaDashboard, sezioneIniziale = "quote", gestioneCondivisa = false }) {
   const [config, setConfig] = useState(null);
   const [quote, setQuote] = useState({});
   const [modalitaScelta, setModalitaScelta] = useState("quota_stabilita");
@@ -1877,7 +1880,9 @@ function QuoteCresimaParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGesti
     setConfig(null); setRimborsi([]);
     (async () => {
       try {
-        const {data, error} = await supabase.from("ars_cresima_impostazioni")
+        const {data, error} = gestioneCondivisa
+          ? await supabase.rpc("ars_cresima_impostazioni_gestione", {p_parrocchia_id:parrocchiaId,p_operazione:"leggi"})
+          : await supabase.from("ars_cresima_impostazioni")
           .select("anno_pastorale,durata,quote_per_anno,modalita_contribuzione")
           .eq("parrocchia_id", parrocchiaId).maybeSingle();
         if (!vivo) return;
@@ -1886,6 +1891,7 @@ function QuoteCresimaParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGesti
         setModalitaScelta(data.modalita_contribuzione || "quota_stabilita");
         setQuote(Object.fromEntries(Array.from({length:Number(data.durata)},(_,i)=>i+1).map(n => [n, data.quote_per_anno?.[n] == null ? "" : String(data.quote_per_anno[n])])));
         setMotivi({});
+        if (gestioneCondivisa) return;
         const elenco = await supabase.rpc("ars_cresima_elenco_rimborsi", {p_parrocchia_id:parrocchiaId,p_anno_pastorale:data.anno_pastorale});
         if (!vivo) return;
         if (elenco.error || !Array.isArray(elenco.data)) setErroreRimborsi(elenco.error?.message || "Elenco rimborsi non disponibile.");
@@ -1894,7 +1900,7 @@ function QuoteCresimaParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGesti
       finally { if (vivo) setCaricamento(false); }
     })();
     return () => { vivo = false; };
-  }, [parrocchiaId, annoAttivo, aggiorna]);
+  }, [parrocchiaId, annoAttivo, aggiorna, gestioneCondivisa]);
 
   async function salvaModalitaContribuzione() {
     if (blocco.current || !config ||
@@ -2003,7 +2009,7 @@ function QuoteCresimaParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGesti
     <h3>Quote e iscrizioni</h3>
     <p>Cresima {config?.anno_pastorale || annoAttivo}</p>
     <div className="ars-com-sottocard-grid ars-com-quote-sottocard" role="group" aria-label="Gestione economica">
-      {[["quote",Number(config?.durata)>1?"Quote annuali":"Quota del percorso",Number(config?.durata)>1?"Definisci la quota per ogni anno":"Definisci la contribuzione per la Cresima"],["situazione","Situazione economica degli iscritti","Versamenti, acconti, saldi e quote da pagare"],["rimborsi","Iscrizioni annullate e rimborsi","Restituzioni e ricevute"]].map(([id,titolo,descrizione])=><button key={id} type="button" disabled={Boolean(occupato)} className={`ars-com-sottocard ${sezione===id?"ars-com-sottocard-attiva":""}`} onClick={()=>{setSezione(id);setMessaggio("");}}><strong>{titolo}</strong><span>{descrizione}</span></button>)}
+      {[["quote",Number(config?.durata)>1?"Quote annuali":"Quota del percorso",Number(config?.durata)>1?"Definisci la quota per ogni anno":"Definisci la contribuzione per la Cresima"],["situazione","Situazione economica degli iscritti","Versamenti, acconti, saldi e quote da pagare"],["rimborsi","Iscrizioni annullate e rimborsi","Restituzioni e ricevute"]].filter(([id]) => !gestioneCondivisa || id !== "rimborsi").map(([id,titolo,descrizione])=><button key={id} type="button" disabled={Boolean(occupato)} className={`ars-com-sottocard ${sezione===id?"ars-com-sottocard-attiva":""}`} onClick={()=>{setSezione(id);setMessaggio("");}}><strong>{titolo}</strong><span>{descrizione}</span></button>)}
     </div>
     {messaggio&&<p role="status" className="ars-com-messaggio-documenti">{messaggio}</p>}
     {caricamento?<p role="status">Caricamento…</p>:errore?<p role="alert" className="ars-com-errore-iscrizioni">{errore}</p>:sezione==="quote"?<>
@@ -2059,7 +2065,7 @@ function QuoteCresimaParroco({ parrocchiaId, annoAttivo, nomeParrocchia, onGesti
       })}
     </>:sezione==="situazione"?<SituazioneEconomicaCresima key={`${parrocchiaId}:${config.anno_pastorale}`}
       parrocchiaId={parrocchiaId} anno={config.anno_pastorale} nomeParrocchia={nomeParrocchia}
-      onGestisciPagamenti={onGestisciPagamenti} tornaDashboard={tornaDashboard} />:<>
+      onGestisciPagamenti={onGestisciPagamenti} tornaDashboard={tornaDashboard} gestioneCondivisa={gestioneCondivisa} />:<>
       <h4>Iscrizioni annullate e rimborsi</h4>
       <p>Al momento della restituzione del denaro, premi «Rimborsa e stampa ricevuta».</p>
       {erroreRimborsi?<p role="alert" className="ars-com-errore-iscrizioni">{erroreRimborsi}</p>:!rimborsi.length?<p>Nessuna iscrizione annullata per questo anno.</p>:
@@ -3594,6 +3600,7 @@ const sezioniCresima = sezioniComunione.map(s => ({ ...s,
 export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "", parrocchiaId, onGestisciPagamentiComunione, gestioneCondivisa = false, modalitaCresima = false }) {
   const [scelto, setScelto] = useState(modalitaCresima ? "cresima" : gestioneCondivisa ? "comunione" : null);
   const tabellaImpostazioni = modalitaCresima ? "ars_cresima_impostazioni" : "ars_comunione_impostazioni";
+  const rpcImpostazioni = modalitaCresima ? "ars_cresima_impostazioni_gestione" : "ars_comunione_impostazioni_gestione";
   const ambitoFirme = modalitaCresima ? "cresima" : "prima_comunione";
   const nomeSacramento = modalitaCresima ? "Cresima" : "Prima Comunione";
 
@@ -3717,7 +3724,9 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     if (!parrocchiaId) return;
     async function carica() {
       setCaricamento(true);
-      const { data, error } = await supabase.from(tabellaImpostazioni)
+      const { data, error } = gestioneCondivisa
+        ? await supabase.rpc(rpcImpostazioni, {p_parrocchia_id:parrocchiaId,p_operazione:"leggi"})
+        : await supabase.from(tabellaImpostazioni)
         .select("anno_pastorale, durata, date_iscrizioni, informazioni, orari_catechismo, certificato_battesimo_interno_obbligatorio, informativa_privacy_testo, informativa_privacy_versione" + (modalitaCresima ? ", modulo_idoneita" : ""))
         .eq("parrocchia_id", parrocchiaId).maybeSingle();
       if (!attivo) return;
@@ -3896,7 +3905,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
         setModuloIdoneita(idoneitaDaSalvare); setPdfIdoneitaScelto(null);
       } catch (err) {setOperazione(false);setMessaggio("Caricamento PDF non riuscito: " + (err.message || "Errore sconosciuto"));return;}
     }
-    const { error } = await supabase.from(tabellaImpostazioni).upsert({
+    const datiDaSalvare = {
       parrocchia_id: parrocchiaId,
       anno_pastorale: impostazioni.anno,
       durata: Number(impostazioni.durata),
@@ -3910,7 +3919,10 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
       // modalita' e le quote dell'anno precedente.
       ...(nuovoAnno ? {modalita_contribuzione:"quota_stabilita",
         quota_anno_1:null,quota_anno_2:null,quota_anno_3:null,...(modalitaCresima?{quote_per_anno:{}}:{})} : {}),
-    }, { onConflict: "parrocchia_id" });
+    };
+    const { error } = gestioneCondivisa
+      ? await supabase.rpc(rpcImpostazioni, {p_parrocchia_id:parrocchiaId,p_operazione:"salva",p_dati:datiDaSalvare})
+      : await supabase.from(tabellaImpostazioni).upsert(datiDaSalvare, { onConflict: "parrocchia_id" });
     setOperazione(false);
     if (error) { setMessaggio("Salvataggio non riuscito: " + error.message); return; }
     modificaRichiesta.current = false;
@@ -3982,14 +3994,24 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     setPrivacyOperazione(true);
     setPrivacyMessaggio("");
     // Controllo versione: evita di sovrascrivere una revisione pubblicata altrove.
-    let query = supabase.from(tabellaImpostazioni)
-      .update({ informativa_privacy_testo: testo,
-                informativa_privacy_versione: versione,
-                aggiornato_il: new Date().toISOString() })
-      .eq("parrocchia_id", parrocchiaId);
-    if (precedente.versione) query = query.eq("informativa_privacy_versione", precedente.versione);
-    else query = query.is("informativa_privacy_versione", null);
-    const { data, error } = await query.select("informativa_privacy_versione").maybeSingle();
+    let risultato;
+    if (gestioneCondivisa) {
+      risultato = await supabase.rpc(rpcImpostazioni, {
+        p_parrocchia_id:parrocchiaId,p_operazione:"privacy",
+        p_dati:{informativa_privacy_testo:testo,informativa_privacy_versione:versione},
+        p_versione_precedente:precedente.versione || null
+      });
+    } else {
+      let query = supabase.from(tabellaImpostazioni)
+        .update({ informativa_privacy_testo: testo,
+                  informativa_privacy_versione: versione,
+                  aggiornato_il: new Date().toISOString() })
+        .eq("parrocchia_id", parrocchiaId);
+      if (precedente.versione) query = query.eq("informativa_privacy_versione", precedente.versione);
+      else query = query.is("informativa_privacy_versione", null);
+      risultato = await query.select("informativa_privacy_versione").maybeSingle();
+    }
+    const { data, error } = risultato;
     setPrivacyOperazione(false);
     if (error) {
       setPrivacyMessaggio("Pubblicazione non riuscita: " + error.message);
@@ -4360,7 +4382,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
           </div>
         </section>
       ) : modalitaCresima && sezione === "quote" ? (
-        <QuoteCresimaParroco key={`cresima:${parrocchiaId}`} parrocchiaId={parrocchiaId} annoAttivo={impostazioni.anno} nomeParrocchia={nomeParrocchia} />
+        <QuoteCresimaParroco gestioneCondivisa={gestioneCondivisa} key={`cresima:${parrocchiaId}`} parrocchiaId={parrocchiaId} annoAttivo={impostazioni.anno} nomeParrocchia={nomeParrocchia} />
       ) : modalitaCresima && sezione === "iscrizioni" ? (
         <IscrizioniCresima key={`cresima-iscrizioni:${parrocchiaId}`} gestore parrocchiaId={parrocchiaId} nomeParrocchia={nomeParrocchia} annoAttivo={impostazioni.anno} />
       ) : modalitaCresima && sezione === "catechisti" ? (
@@ -4385,7 +4407,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
       ) : sezione === "registro" ? (
         <RegistroPrimeComunioni key={parrocchiaId} parrocchiaId={parrocchiaId} onIndietro={() => setSezione(null)} />
       ) : sezione === "quote" ? (
-        <QuoteComunioneParroco key={parrocchiaId} parrocchiaId={parrocchiaId} annoAttivo={impostazioni.anno} nomeParrocchia={nomeParrocchia} onGestisciPagamenti={onGestisciPagamentiComunione || setAnnoGestioneEconomica} tornaDashboard={tornaDashboard} sezioneIniziale={ripresaSituazioneEconomica ? "situazione" : "quote"} />
+        <QuoteComunioneParroco gestioneCondivisa={gestioneCondivisa} key={parrocchiaId} parrocchiaId={parrocchiaId} annoAttivo={impostazioni.anno} nomeParrocchia={nomeParrocchia} onGestisciPagamenti={gestioneCondivisa ? undefined : onGestisciPagamentiComunione || setAnnoGestioneEconomica} tornaDashboard={tornaDashboard} sezioneIniziale={ripresaSituazioneEconomica ? "situazione" : "quote"} />
       ) : sezione === "iscrizioni" ? (
         <IscrizioniComunioneParroco parrocchiaId={parrocchiaId}
           nomeParrocchia={nomeParrocchia} annoAttivo={impostazioni.anno} />
