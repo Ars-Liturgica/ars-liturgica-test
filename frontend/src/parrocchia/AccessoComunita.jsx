@@ -128,8 +128,45 @@ function AccessoComunita({ tornaHome }) {
     setMessaggio("");
 
     try {
+      // La credenziale del browser viene generata senza passaggi per l'utente.
+      // Conserva l'eventuale tentativo precedente, per non perdere il segreto
+      // se il server completa la registrazione ma la risposta si interrompe.
+      const chiavePendenti = "ars_dispositivo_fedele_pending";
+      const chiaveDispositivo = "ars_dispositivo_fedele";
+      let pendente = null;
+      try {
+        pendente = JSON.parse(localStorage.getItem(chiavePendenti) || "null");
+      } catch {
+        pendente = null;
+      }
+
+      let dispositivoToken;
+      if (
+        pendente?.identificativo === idScelto &&
+        pendente?.parrocchia_id === parrocchiaSelezionata.id &&
+        typeof pendente?.token === "string" &&
+        /^[0-9a-f]{64}$/.test(pendente.token)
+      ) {
+        dispositivoToken = pendente.token;
+      } else {
+        const casuale = window.crypto.getRandomValues(new Uint8Array(32));
+        dispositivoToken = Array.from(
+          casuale,
+          (valore) => valore.toString(16).padStart(2, "0"),
+        ).join("");
+
+        localStorage.setItem(
+          chiavePendenti,
+          JSON.stringify({
+            identificativo: idScelto,
+            parrocchia_id: parrocchiaSelezionata.id,
+            token: dispositivoToken,
+          }),
+        );
+      }
+
       const { data: nuovoUtenteId, error } = await supabase.rpc(
-        "ars_iscrivi_fedele_completo",
+        "ars_iscrivi_fedele_con_dispositivo",
         {
           p_nome: datiUtente.nome,
           p_cognome: datiUtente.cognome,
@@ -143,6 +180,7 @@ function AccessoComunita({ tornaHome }) {
           p_ambiti_collaborazione: disponibileCollaborare
             ? ambitiCollaborazione
             : [],
+          p_dispositivo_token: dispositivoToken,
         },
       );
 
@@ -161,6 +199,19 @@ function AccessoComunita({ tornaHome }) {
         throw error;
       }
 
+      if (!nuovoUtenteId) {
+        throw new Error("Registrazione non confermata");
+      }
+
+      localStorage.setItem(
+        chiaveDispositivo,
+        JSON.stringify({
+          utente_id: nuovoUtenteId,
+          token: dispositivoToken,
+        }),
+      );
+      localStorage.removeItem(chiavePendenti);
+
       localStorage.setItem("ars_utente_id", nuovoUtenteId);
       localStorage.setItem("ars_parrocchia_id", parrocchiaSelezionata.id);
       localStorage.setItem("ars_nome_parrocchia", parrocchiaSelezionata.nome);
@@ -168,7 +219,7 @@ function AccessoComunita({ tornaHome }) {
 
       setMostraMiaParrocchia(true);
     } catch (errore) {
-      console.error("Errore durante l'iscrizione alla parrocchia:", errore);
+      console.error("Errore durante l'iscrizione alla parrocchia.");
 
       setMessaggio(
         "Non è stato possibile completare l'iscrizione. Riprova tra poco.",
