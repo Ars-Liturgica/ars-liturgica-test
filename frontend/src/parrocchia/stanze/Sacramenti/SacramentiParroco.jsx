@@ -3327,8 +3327,9 @@ function ModuloIdoneitaCresima({ valore, onChange, disabilitato, parrocchiaId, p
 function CatechistiCresimaParroco({ parrocchiaId, gestioneCondivisa = false }) {
   const [anno, setAnno] = useState("");
   const [testoRicerca, setTestoRicerca] = useState("");
+  const [testoResponsabile, setTestoResponsabile] = useState("");
+  const [tipoRicerca, setTipoRicerca] = useState("");
   const [ricerca, setRicerca] = useState("");
-  const [filtro, setFiltro] = useState("");
   const [quadro, setQuadro] = useState(null);
   const [deleghe, setDeleghe] = useState(null);
   const [aggiornamento, setAggiornamento] = useState(0);
@@ -3411,11 +3412,24 @@ function CatechistiCresimaParroco({ parrocchiaId, gestioneCondivisa = false }) {
   const puoCondividere = !gestioneCondivisa && deleghe !== null;
   const disabilitato = caricamento || occupato;
 
-  function cerca(e) {
+  function cerca(e, tipo) {
     e.preventDefault();
+    const testo = (tipo === "catechisti" ? testoRicerca : testoResponsabile).trim();
+    if (!testo || disabilitato) return;
     setAvviso("");
-    setRicerca(testoRicerca.trim());
+    setCaricamento(true);
+    setTipoRicerca(tipo);
+    setRicerca(testo);
     setAggiornamento(v => v + 1);
+  }
+
+  function svuotaRicerca(tipo) {
+    if (tipo === "catechisti") setTestoRicerca("");
+    else setTestoResponsabile("");
+    if (tipoRicerca === tipo) {
+      setTipoRicerca("");
+      setRicerca("");
+    }
   }
 
   async function nomina(persona, operazione) {
@@ -3456,75 +3470,116 @@ function CatechistiCresimaParroco({ parrocchiaId, gestioneCondivisa = false }) {
   const azioni = {display:"flex", gap:8, flexWrap:"wrap", marginTop:8};
   const elencoRiga = {border:"1px solid #e4d8c6", background:"#fffdf8", borderRadius:9, padding:10, margin:"8px 0"};
   const delegaAttiva = p => conDeleghe.has(p.persona_parrocchia_id);
-  const pulsanteDelega = p => puoCondividere && (
-    delegaAttiva(p)
-      ? <button type="button" className="ars-sac-azione ars-sac-azione-chiara" disabled={disabilitato} onClick={() => cambiaDelega(p, false)}>Revoca delega</button>
-      : p.account_associato && <button type="button" className="ars-sac-azione ars-sac-azione-chiara" disabled={disabilitato} onClick={() => cambiaDelega(p, true)}>Delega la gestione</button>
-  );
+  const risultatiVisibili = tipo => tipoRicerca === tipo && ricerca && !caricamento && !errore && quadro;
+  const responsabili = (deleghe || []).filter(p => p.gestione_condivisa === true);
 
-  return <section className="ars-sac-pannello ars-com-catechisti ars-cres-cat" aria-label="Catechisti della Cresima">
-    <h3>Catechisti della Cresima</h3>
+  return <section className="ars-sac-pannello ars-com-catechisti ars-cres-cat" aria-label="Catechisti e responsabili della Cresima">
+    <h3>Catechisti e responsabili della Cresima</h3>
     {anno && <p>Anno pastorale: <strong>{anno}</strong></p>}
-    <details className="ars-com-cat-guida">
-      <summary>Come utilizzare questa pagina</summary>
-      <p>Cerca una persona nella comunità e seleziona «Nomina catechista». Le nomine sono autonome rispetto alla Prima Comunione e non richiedono gruppi già costituiti.</p>
-      {!gestioneCondivisa && <p>La delega alla gestione della Cresima è una scelta distinta dalla nomina: puoi conferirla a una persona di fiducia con account associato oppure revocarla. Le deleghe generali della parrocchia restano valide.</p>}
-    </details>
     {caricamento && <p role="status">Caricamento…</p>}
     {errore && <p role="alert" className="ars-com-cat-errore">{errore}{anno && <button type="button" disabled={disabilitato} onClick={() => setAggiornamento(v => v + 1)}>Riprova</button>}</p>}
-    {erroreDeleghe && <p role="alert" className="ars-com-cat-errore">{erroreDeleghe}</p>}
     {avviso && <p role="status" className="ars-com-cat-successo">{avviso}</p>}
-    {anno && <div className="ars-com-cat-colonne">
-      <aside className="ars-com-cat-elenco">
-        <h4>Catechisti nominati</h4>
-        <label className="ars-com-cat-campo">Cerca nell’elenco
-          <input type="search" value={filtro} onChange={e => setFiltro(e.target.value)} placeholder="Nome o cognome" />
-        </label>
-        {catechisti.filter(p => normalizza(nomeCompleto(p)).includes(normalizza(filtro))).map(p => <div key={p.persona_parrocchia_id} style={elencoRiga}>
-          <strong>{nomeCompleto(p)}</strong>
-          {puoCondividere && delegaAttiva(p) && <p>Delegato alla gestione</p>}
-          <div style={azioni}>
-            <button type="button" className="ars-sac-azione ars-sac-azione-chiara" disabled={disabilitato} onClick={() => nomina(p, "revoca")}>Revoca nomina</button>
-            {pulsanteDelega(p)}
-          </div>
-        </div>)}
-        {quadro && !catechisti.length && <p>Nessun catechista ancora nominato.</p>}
-        {quadro && catechisti.length > 0 && !catechisti.some(p => normalizza(nomeCompleto(p)).includes(normalizza(filtro))) && <p>Nessun nominativo trovato.</p>}
-      </aside>
 
-      <div className="ars-com-cat-dettaglio">
-        <h4>Cerca una persona nella comunità</h4>
-        <form onSubmit={cerca}>
-          <label className="ars-com-cat-campo">Nome o cognome
-            <input type="search" value={testoRicerca} onChange={e => setTestoRicerca(e.target.value)} placeholder="Scrivi un nominativo" disabled={occupato} />
+    {anno && <div className="ars-cres-cat-sezioni">
+      <section className="ars-cres-cat-area" aria-label="Nomina e gestione dei catechisti">
+        <h4>Nomina e gestione dei catechisti</h4>
+        <p>Individua nella comunità parrocchiale le persone alle quali desideri affidare il cammino catechistico dei cresimandi.</p>
+        <div className="ars-cres-cat-guida">
+          <h5>Il catechista si occuperà di:</h5>
+          <ul>
+            <li>Organizzare i gruppi di catechismo e i cresimandi.</li>
+            <li>Programmare incontri, ritiri e attività, utilizzando il calendario.</li>
+            <li>Registrare e consultare le presenze.</li>
+            <li>Collaborare alla preparazione delle celebrazioni.</li>
+            <li>Comunicare alle famiglie le informazioni utili al percorso.</li>
+          </ul>
+          <p>La nomina riguarda il servizio catechistico. Non conferisce automaticamente la responsabilità amministrativa della Cresima.</p>
+        </div>
+        <h5>Nomina un catechista</h5>
+        <form onSubmit={e => cerca(e, "catechisti")}>
+          <label className="ars-com-cat-campo">Cerca per nome o cognome nella comunità
+            <input type="search" value={testoRicerca} onChange={e => setTestoRicerca(e.target.value)} placeholder="Nome o cognome del catechista" disabled={occupato} />
           </label>
           <div style={azioni}>
             <button type="submit" className="ars-sac-azione" disabled={disabilitato || !testoRicerca.trim()}>Cerca</button>
-            {ricerca && <button type="button" className="ars-sac-azione ars-sac-azione-chiara" disabled={disabilitato} onClick={() => {setTestoRicerca(""); setRicerca("");}}>Svuota ricerca</button>}
+            {testoRicerca && <button type="button" className="ars-sac-azione ars-sac-azione-chiara" disabled={disabilitato} onClick={() => svuotaRicerca("catechisti")}>Svuota ricerca</button>}
           </div>
         </form>
-        {!caricamento && !errore && ricerca && !candidati.length && <p>Nessun nominativo trovato.</p>}
-        {ricerca && !caricamento && candidati.map(p => <div key={p.persona_parrocchia_id} style={elencoRiga}>
-          <strong>{nomeCompleto(p)}</strong>
-          {puoCondividere && !p.account_associato && <p style={{fontSize:".88rem"}}>Account non associato: è possibile nominare il catechista, ma non conferire la delega.</p>}
-          {puoCondividere && delegaAttiva(p) && <p>Delegato alla gestione</p>}
-          <div style={azioni}>
-            {nominati.has(p.persona_parrocchia_id) ? <span>Catechista già nominato</span>
-              : <button type="button" className="ars-sac-azione" disabled={disabilitato} onClick={() => nomina(p, "nomina")}>Nomina catechista</button>}
-            {pulsanteDelega(p)}
-          </div>
-        </div>)}
-
-        {puoCondividere && <fieldset>
-          <legend>Deleghe alla gestione della Cresima</legend>
-          <p>Le deleghe specifiche sono indipendenti dalla nomina e dall’anno pastorale.</p>
-          {(deleghe || []).filter(p => p.gestione_condivisa === true).map(p => <div key={p.persona_parrocchia_id} style={elencoRiga}>
+        {risultatiVisibili("catechisti") && <div>
+          {!candidati.length && <p>Nessun nominativo trovato.</p>}
+          {candidati.map(p => <div key={p.persona_parrocchia_id} style={elencoRiga}>
             <strong>{nomeCompleto(p)}</strong>
-            <div style={azioni}>{pulsanteDelega(p)}</div>
+            <div style={azioni}>
+              {nominati.has(p.persona_parrocchia_id)
+                ? <span>Catechista già nominato</span>
+                : <button type="button" className="ars-sac-azione" disabled={disabilitato} onClick={() => nomina(p, "nomina")}>Nomina catechista</button>}
+            </div>
           </div>)}
-          {!deleghe.some(p => p.gestione_condivisa === true) && <p>Nessuna delega specifica conferita.</p>}
-        </fieldset>}
-      </div>
+        </div>}
+        <div className="ars-cres-cat-lista">
+          <h5>Elenco dei catechisti in servizio</h5>
+          {quadro && !catechisti.length && <p>Nessun catechista ancora nominato.</p>}
+          {catechisti.map(p => <div key={p.persona_parrocchia_id} style={elencoRiga}>
+            <strong>{nomeCompleto(p)}</strong>
+            <div style={azioni}>
+              <button type="button" className="ars-sac-azione ars-sac-azione-chiara" disabled={disabilitato} onClick={() => nomina(p, "revoca")}>Revoca nomina</button>
+            </div>
+          </div>)}
+        </div>
+      </section>
+
+      {!gestioneCondivisa && <section className="ars-cres-cat-area ars-cres-cat-area-responsabili" aria-label="Nomina dei responsabili della Cresima">
+        <h4>Nomina dei responsabili della Cresima</h4>
+        <p>Puoi affidare a una o più persone di tua fiducia la gestione organizzativa e amministrativa della Cresima, per condividere con loro il lavoro di preparazione del Sacramento.</p>
+        <div className="ars-cres-cat-guida">
+          <h5>Il responsabile potrà occuparsi di:</h5>
+          <ul>
+            <li>Configurare le impostazioni del percorso catechistico.</li>
+            <li>Gestire iscrizioni e documentazione, senza annullare le iscrizioni.</li>
+            <li>Gestire quote e pagamenti.</li>
+            <li>Nominare e coordinare i catechisti.</li>
+            <li>Organizzare gruppi, calendario, incontri e presenze.</li>
+            <li>Programmare e organizzare le celebrazioni e le comunicazioni alle famiglie.</li>
+          </ul>
+          <p>La persona nominata troverà la card «Gestione Cresima» nella propria area dell’app. Puoi revocare la delega in qualsiasi momento. Le deleghe generali già conferite nella parrocchia restano valide e non devono essere ripetute.</p>
+        </div>
+        {erroreDeleghe && <p role="alert" className="ars-com-cat-errore">{erroreDeleghe}</p>}
+        {puoCondividere && <>
+          <h5>Nomina un responsabile</h5>
+          <form onSubmit={e => cerca(e, "responsabili")}>
+            <label className="ars-com-cat-campo">Cerca per nome o cognome nella comunità
+              <input type="search" value={testoResponsabile} onChange={e => setTestoResponsabile(e.target.value)} placeholder="Nome o cognome del responsabile" disabled={occupato} />
+            </label>
+            <div style={azioni}>
+              <button type="submit" className="ars-sac-azione" disabled={disabilitato || !testoResponsabile.trim()}>Cerca</button>
+              {testoResponsabile && <button type="button" className="ars-sac-azione ars-sac-azione-chiara" disabled={disabilitato} onClick={() => svuotaRicerca("responsabili")}>Svuota ricerca</button>}
+            </div>
+          </form>
+          {risultatiVisibili("responsabili") && <div>
+            {!candidati.length && <p>Nessun nominativo trovato.</p>}
+            {candidati.map(p => <div key={p.persona_parrocchia_id} style={elencoRiga}>
+              <strong>{nomeCompleto(p)}</strong>
+              <div style={azioni}>
+                {delegaAttiva(p)
+                  ? <span>Responsabile già nominato</span>
+                  : p.account_associato
+                    ? <button type="button" className="ars-sac-azione" disabled={disabilitato} onClick={() => cambiaDelega(p, true)}>Nomina responsabile</button>
+                    : <span>Account non associato</span>}
+              </div>
+            </div>)}
+          </div>}
+          <div className="ars-cres-cat-lista">
+            <h5>Elenco dei responsabili nominati</h5>
+            {!responsabili.length && <p>Nessun responsabile ancora nominato.</p>}
+            {responsabili.map(p => <div key={p.persona_parrocchia_id} style={elencoRiga}>
+              <strong>{nomeCompleto(p)}</strong>
+              <div style={azioni}>
+                <button type="button" className="ars-sac-azione ars-sac-azione-chiara" disabled={disabilitato} onClick={() => cambiaDelega(p, false)}>Revoca delega</button>
+              </div>
+            </div>)}
+          </div>
+        </>}
+      </section>}
     </div>}
   </section>;
 }
@@ -4350,6 +4405,20 @@ const STILE = `
 .ars-cres-cat .ars-sac-azione-chiara{background:#fffdf8;color:#795a24}
 .ars-cres-cat .ars-sac-azione:disabled{opacity:.55;cursor:not-allowed}
 .ars-cres-cat .ars-com-cat-elenco h4{margin:0 0 12px;font:700 1.18rem Georgia,serif;color:#274d59}
+.ars-cres-cat-sezioni{display:grid;gap:22px;margin-top:18px}
+.ars-cres-cat-area{border:1px solid #d5dfd6;border-radius:14px;padding:20px;background:#fff}
+.ars-cres-cat-area-responsabili{border-color:#e2d2b3}
+.ars-cres-cat-area h4{font:700 1.35rem Georgia,serif;color:#274d59;margin:0 0 10px}
+.ars-cres-cat-area h5{font:700 1.08rem Georgia,serif;color:#274d59;margin:16px 0 8px}
+.ars-cres-cat-area p,.ars-cres-cat-area li{line-height:1.55}
+.ars-cres-cat-guida{background:#f4f8f5;border:1px solid #d5e0d7;border-radius:10px;padding:12px 16px;margin:12px 0 18px}
+.ars-cres-cat-area-responsabili .ars-cres-cat-guida{background:#fbf6eb;border-color:#e7d6b7}
+.ars-cres-cat-guida h5{margin:0 0 8px}
+.ars-cres-cat-guida ul{padding-left:22px;margin:8px 0}
+.ars-cres-cat-guida p{margin:12px 0 0}
+.ars-cres-cat-lista{border-top:1px solid #e4d8c6;padding-top:8px;margin-top:20px}
+@media(max-width:540px){.ars-cres-cat-area{padding:14px}.ars-cres-cat-guida{padding:10px 12px}}
+
 
 
 /* Attività del catechismo: schede compatte e allegre senza appesantire la chat. */
