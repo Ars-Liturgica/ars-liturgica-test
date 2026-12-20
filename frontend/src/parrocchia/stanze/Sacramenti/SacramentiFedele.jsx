@@ -2263,6 +2263,54 @@ function DettaglioSottocard({ sezione, parrocchiaId, utenteId, nomeParrocchia, o
   }
 }
 
+// Il mio gruppo — card ordinaria Cresima, senza chat.
+function IlMioGruppoCresima({ parrocchiaId, utenteId }) {
+  const [righe, setRighe] = useState([]);
+  const [caricamento, setCaricamento] = useState(true);
+  const [errore, setErrore] = useState("");
+  const [versione, setVersione] = useState(0);
+  useEffect(() => {
+    let vivo = true;
+    setCaricamento(true); setErrore(""); setRighe([]);
+    async function carica() {
+      try {
+        if (!parrocchiaId || !utenteId) throw new Error("Profilo non disponibile.");
+        let sessione = sessionStorage.getItem("ars_sessione_chat");
+        // Stesso rinnovo invisibile già usato per le iscrizioni della Cresima.
+        async function rinnova() {
+          const identificativo = localStorage.getItem("ars_identificativo");
+          if (!identificativo) throw new Error("Riapri la tua parrocchia per continuare.");
+          const {data,error} = await supabase.rpc("entra_fedele",{p_identificativo:identificativo});
+          if (error) throw error;
+          if (data?.utente_id!==utenteId || data?.parrocchia_id!==parrocchiaId || !data?.sessione_chat) throw new Error("Riapri la tua parrocchia per continuare.");
+          sessionStorage.setItem("ars_sessione_chat",data.sessione_chat);
+          return data.sessione_chat;
+        }
+        if (!sessione) sessione=await rinnova();
+        const leggi=()=>supabase.rpc("ars_cresima_mio_gruppo",{p_parrocchia_id:parrocchiaId,p_utente_id:utenteId,p_sessione:sessione});
+        let esito=await leggi();
+        if (esito.error && /Sessione non disponibile/i.test(esito.error.message||"")) {sessione=await rinnova(); esito=await leggi();}
+        if (esito.error) throw esito.error;
+        if (!Array.isArray(esito.data)) throw new Error("Risposta non disponibile.");
+        if (vivo) setRighe(esito.data);
+      } catch (e) {if (vivo) setErrore("Non è stato possibile caricare il gruppo. Riprova.");}
+      finally {if (vivo) setCaricamento(false);}
+    }
+    carica();
+    return ()=>{vivo=false;};
+  },[parrocchiaId,utenteId,versione]);
+  const nomeCompleto=p=>[p?.nome,p?.cognome].filter(Boolean).join(" ");
+  if (caricamento) return <p role="status">Caricamento del gruppo…</p>;
+  if (errore) return <p role="alert" className="ars-sac-errore">{errore} <button type="button" className="ars-sac-azione" onClick={()=>setVersione(v=>v+1)}>Riprova</button></p>;
+  if (!righe.length) return <p>Al momento non risulti associato a un gruppo di catechismo della Cresima.</p>;
+  return <div style={{textAlign:"left",width:"100%"}}>
+    {righe.map(r=><article key={r.iscrizione_id} style={{padding:18,margin:"10px 0",border:"1px solid #e2d2b3",borderRadius:12,background:"#fffaf0"}}>
+      <h3>{nomeCompleto(r)}</h3><p>Anno pastorale {r.anno_pastorale} · {r.anno_percorso}° anno</p>
+      {r.gruppo_id ? <><p><strong>Gruppo:</strong> {r.nome_gruppo}</p><p><strong>Catechisti:</strong> {(r.catechisti||[]).map(nomeCompleto).filter(Boolean).join(", ") || "Da definire"}</p></> : <p>Il gruppo di catechismo non è ancora stato assegnato.</p>}
+    </article>)}
+  </div>;
+}
+
 export default function SacramentiFedele({ tornaDashboard, utenteId = null, parrocchiaId = null, nomeParrocchia = "" }) {
   const [scelto, setScelto] = useState(null);
   const [sottocardScelta, setSottocardScelta] = useState(null);
@@ -2418,6 +2466,8 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
         <section className="ars-sac-pannello" aria-label={sottocard.nome}>
           {sottocard.id === "iscrizioni" ? (
             <IscrizioniCresima key={`cresima:${parrocchiaAttuale}`} parrocchiaId={parrocchiaAttuale} nomeParrocchia={nomeAttuale} />
+          ) : sottocard.id === "gruppo" ? (
+            <IlMioGruppoCresima parrocchiaId={parrocchiaAttuale} utenteId={utenteAttuale} />
           ) : (
             <p>Questa sezione sarà disponibile prossimamente.</p>
           )}
