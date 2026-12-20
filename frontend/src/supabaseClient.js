@@ -29,21 +29,33 @@ function credenzialeSacramenti() {
   }
 }
 
+// SOLO COLLAUDO: trasporta la sessione ordinaria, non ne crea una nuova.
+// Rimuovere questo ramo insieme al fallback C179 prima di usare dati reali.
+function sessioneCollaudoSacramenti() {
+  try {
+    if (typeof window === "undefined") return null;
+    const sessione = sessionStorage.getItem("ars_sessione_chat");
+    const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+    const formato = new RegExp("^" + uuid + uuid + "$", "i");
+    return typeof sessione === "string" && formato.test(sessione)
+      ? sessione
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function richiestaSacramenti(input) {
   try {
     const indirizzo =
       typeof input === "string" || input instanceof URL
         ? input
         : input.url;
-
     const url = new URL(indirizzo);
 
     if (url.origin !== origineSupabase) return false;
 
-    const rpc = url.pathname.match(
-      /^\/rest\/v1\/rpc\/([a-z0-9_]+)\/?$/i
-    );
-
+    const rpc = url.pathname.match(/^\/rest\/v1\/rpc\/([a-z0-9_]+)\/?$/i);
     if (!rpc) return false;
 
     return (
@@ -60,22 +72,22 @@ function richiestaSacramenti(input) {
 }
 
 function fetchArs(input, init) {
+  // Nessun cambiamento alle richieste generali, Auth, Storage o siti esterni.
   if (!richiestaSacramenti(input)) {
     return globalThis.fetch(input, init);
   }
 
   const token = credenzialeSacramenti();
-
-  if (!token) {
+  const sessione = sessioneCollaudoSacramenti();
+  if (!token && !sessione) {
     return globalThis.fetch(input, init);
   }
 
   const headers = new Headers(
-    init?.headers ??
-      (input instanceof Request ? input.headers : undefined),
+    init?.headers ?? (input instanceof Request ? input.headers : undefined),
   );
-
-  headers.set("x-ars-dispositivo", token);
+  if (token) headers.set("x-ars-dispositivo", token);
+  if (sessione) headers.set("x-ars-sessione-collaudo", sessione);
 
   return globalThis.fetch(input, {
     ...init,
@@ -84,10 +96,6 @@ function fetchArs(input, init) {
   });
 }
 
-export const supabase = createClient(
-  supabaseUrl,
-  supabaseAnonKey,
-  {
-    global: { fetch: fetchArs },
-  },
-);
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  global: { fetch: fetchArs },
+});
