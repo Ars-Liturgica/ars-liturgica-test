@@ -3590,9 +3590,123 @@ function CatechistiCresimaParroco({ parrocchiaId, gestioneCondivisa = false }) {
   </section>;
 }
 
+// CARD 05 — Cresima: gruppi annuali, senza chat.
+function GruppiCresimaParroco({ parrocchiaId }) {
+  const [config, setConfig] = useState(null);
+  const [anno, setAnno] = useState(1);
+  const [quadro, setQuadro] = useState(null);
+  const [versione, setVersione] = useState(0);
+  const [errore, setErrore] = useState("");
+  const [avviso, setAvviso] = useState("");
+  const [occupato, setOccupato] = useState(false);
+  const [caricamento, setCaricamento] = useState(true);
+  const [nome, setNome] = useState("");
+  const [selezione, setSelezione] = useState([]);
+  const [destinazione, setDestinazione] = useState("");
+  const [ricerca, setRicerca] = useState("");
+  const [modifica, setModifica] = useState(null);
+  const [nuovoNome, setNuovoNome] = useState("");
+  const [catechistiScelti, setCatechistiScelti] = useState([]);
+  const blocco = useRef(false);
+  const durata = Math.max(1, Number(config?.durata) || 1);
+  const nomePersona = p => [p?.cognome, p?.nome].filter(Boolean).join(" ");
+
+  useEffect(() => {
+    let vivo = true;
+    setCaricamento(true); setErrore(""); setQuadro(null); setConfig(null);
+    leggiConfigurazioneCresima(parrocchiaId, true).then(cfg => {
+      if (vivo) { setConfig(cfg); setAnno(1); }
+    }).catch(e => { if (vivo) {setErrore(e?.message || "Configurazione non disponibile."); setCaricamento(false);} });
+    return () => { vivo = false; };
+  }, [parrocchiaId]);
+
+  useEffect(() => {
+    if (!config?.anno_pastorale) return;
+    let vivo = true;
+    setCaricamento(true); setErrore(""); setQuadro(null);
+    supabase.rpc("ars_cresima_quadro_gruppi", {
+      p_parrocchia_id: parrocchiaId, p_anno_pastorale: config.anno_pastorale, p_anno_percorso: anno
+    }).then(({data,error}) => {
+      if (error) throw error;
+      if (!data || !Array.isArray(data.gruppi) || !Array.isArray(data.ragazzi) || !Array.isArray(data.catechisti)) throw new Error("Quadro dei gruppi non disponibile.");
+      if (vivo) setQuadro(data);
+    }).catch(e => {if (vivo) setErrore(e?.message || "Impossibile caricare i gruppi.");})
+      .finally(() => {if (vivo) setCaricamento(false);});
+    return () => {vivo = false;};
+  }, [config, parrocchiaId, anno, versione]);
+
+  async function operazione(tipo, gruppoId = null, valore = null, nominativi = []) {
+    if (blocco.current || !config || caricamento) return;
+    blocco.current = true; setOccupato(true); setErrore(""); setAvviso("");
+    try {
+      const {data,error} = await supabase.rpc("ars_cresima_gestisci_gruppi", {
+        p_parrocchia_id: parrocchiaId, p_anno_pastorale: config.anno_pastorale,
+        p_anno_percorso: anno, p_operazione: tipo, p_gruppo_id: gruppoId,
+        p_nome: valore, p_nominativi: nominativi
+      });
+      if (error) throw error;
+      if (!data?.ok) throw new Error("Operazione non confermata.");
+      setAvviso(({crea:"Gruppo creato.",rinomina:"Nome aggiornato.",catechisti:"Catechisti assegnati.",assegna:"Cresimandi assegnati.",libera:"Cresimandi rimossi dal gruppo."})[tipo]);
+      setNome(""); setModifica(null); setSelezione([]); setDestinazione(""); setQuadro(null); setVersione(v => v + 1);
+    } catch (e) {setErrore(e?.message || "Operazione non riuscita.");}
+    finally {blocco.current = false; setOccupato(false);}
+  }
+  const gruppi = quadro?.gruppi || [];
+  const ragazzi = quadro?.ragazzi || [];
+  const catechisti = quadro?.catechisti || [];
+  const nomiCatechisti = new Map(catechisti.map(c => [c.persona_parrocchia_id,nomePersona(c)]));
+  const disabilitato = occupato || caricamento || !quadro;
+  const visibili = ragazzi.filter(r => nomePersona(r).toLocaleLowerCase("it").includes(ricerca.trim().toLocaleLowerCase("it")));
+  const liberi = ragazzi.filter(r => !r.gruppo_id).length;
+  function cambiaAnno(n) {setAnno(n); setQuadro(null); setSelezione([]); setDestinazione(""); setModifica(null); setNome(""); setRicerca(""); setAvviso("");}
+  function spunta(id, checked, setter) {setter(v => checked ? [...new Set([...v,id])] : v.filter(x => x !== id));}
+  function apriModifica(g,tipo) {setModifica({id:g.id,tipo}); setNuovoNome(g.nome); setCatechistiScelti((g.catechisti || []).filter(id => nomiCatechisti.has(id))); setAvviso("");}
+
+  return <section className="ars-sac-pannello ars-cres-gruppi" aria-label="Gruppi di catechismo della Cresima">
+    <h3>Gruppi di catechismo</h3>
+    <p>Organizza i cresimandi e assegna i catechisti già nominati per la Cresima. Le iscrizioni presentate possono essere assegnate anche se mancano documenti.</p>
+    {config && <p><strong>Anno pastorale {config.anno_pastorale}</strong></p>}
+    {config && durata > 1 && <label className="ars-cres-gruppi-campo">Anno di percorso<select value={anno} disabled={occupato || caricamento} onChange={e=>cambiaAnno(Number(e.target.value))}>{Array.from({length:durata},(_,i)=><option key={i+1} value={i+1}>{i+1}° anno</option>)}</select></label>}
+    {caricamento && <p role="status">Caricamento dei gruppi…</p>}
+    {errore && <p role="alert" className="ars-com-cat-errore">{errore} {config && <button type="button" className="ars-cres-gruppi-secondario" disabled={occupato || caricamento} onClick={()=>setVersione(v=>v+1)}>Riprova</button>}</p>}
+    {avviso && <p role="status" className="ars-com-cat-successo">{avviso}</p>}
+    {quadro && <>
+      <div className="ars-cres-gruppi-riepilogo"><span><strong>{gruppi.length}</strong> gruppi</span><span><strong>{ragazzi.length}</strong> cresimandi</span><span><strong>{liberi}</strong> da assegnare</span></div>
+      <form className="ars-cres-gruppi-box" onSubmit={e=>{e.preventDefault();operazione("crea",null,nome.trim());}}>
+        <h4>Crea un gruppo</h4>
+        <label className="ars-cres-gruppi-campo">Nome del gruppo<input value={nome} maxLength={120} required onChange={e=>setNome(e.target.value)} disabled={disabilitato}/></label>
+        <button type="submit" className="ars-sac-conferma" disabled={disabilitato || !nome.trim()}>Crea gruppo</button>
+      </form>
+      <h4>Gruppi creati</h4>
+      {!gruppi.length && <p>Non sono ancora stati creati gruppi.</p>}
+      {gruppi.map(g => {const membri = ragazzi.filter(r=>r.gruppo_id===g.id); return <article className="ars-cres-gruppi-box" key={g.id}>
+        <h4>{g.nome}</h4>
+        <p><strong>Catechisti:</strong> {(g.catechisti || []).map(id=>nomiCatechisti.get(id)).filter(Boolean).join(", ") || "Da assegnare"}</p>
+        <p><strong>{membri.length} cresimandi</strong></p>
+        {membri.length>0 && <ul>{membri.map(r=><li key={r.iscrizione_id}>{nomePersona(r)}</li>)}</ul>}
+        <div className="ars-sac-azioni"><button type="button" className="ars-cres-gruppi-secondario" disabled={disabilitato} onClick={()=>apriModifica(g,"nome")}>Rinomina gruppo</button><button type="button" className="ars-cres-gruppi-secondario" disabled={disabilitato} onClick={()=>apriModifica(g,"catechisti")}>Assegna catechisti</button></div>
+        {modifica?.id===g.id && modifica.tipo==="nome" && <form onSubmit={e=>{e.preventDefault();operazione("rinomina",g.id,nuovoNome.trim());}}><label className="ars-cres-gruppi-campo">Nuovo nome<input required maxLength={120} value={nuovoNome} onChange={e=>setNuovoNome(e.target.value)} disabled={disabilitato}/></label><div className="ars-sac-azioni"><button type="submit" className="ars-sac-conferma" disabled={disabilitato || !nuovoNome.trim()}>Salva nome</button><button type="button" className="ars-cres-gruppi-secondario" disabled={occupato} onClick={()=>setModifica(null)}>Annulla</button></div></form>}
+        {modifica?.id===g.id && modifica.tipo==="catechisti" && <form onSubmit={e=>{e.preventDefault();operazione("catechisti",g.id,null,catechistiScelti);}}><fieldset><legend>Catechisti della Cresima</legend>{!catechisti.length && <p>Nessun catechista nominato. Utilizza la Card 04.</p>}{catechisti.map(c=><label className="ars-cres-gruppi-spunta" key={c.persona_parrocchia_id}><input type="checkbox" checked={catechistiScelti.includes(c.persona_parrocchia_id)} disabled={disabilitato} onChange={e=>spunta(c.persona_parrocchia_id,e.target.checked,setCatechistiScelti)}/>{nomePersona(c)}</label>)}</fieldset><div className="ars-sac-azioni"><button type="submit" className="ars-sac-conferma" disabled={disabilitato}>Salva catechisti</button><button type="button" className="ars-cres-gruppi-secondario" disabled={occupato} onClick={()=>setModifica(null)}>Annulla</button></div></form>}
+      </article>;})}
+      <div className="ars-cres-gruppi-box">
+        <h4>Assegna o trasferisci cresimandi</h4>
+        {ragazzi.length===0 ? <p>Non risultano domande presentate per questo anno.</p> : <>
+          <label className="ars-cres-gruppi-campo">Cerca cresimando<input type="search" value={ricerca} onChange={e=>setRicerca(e.target.value)} disabled={disabilitato}/></label>
+          {!visibili.length && <p>Nessun risultato.</p>}
+          {visibili.map(r=><label className="ars-cres-gruppi-spunta" key={r.iscrizione_id}><input type="checkbox" checked={selezione.includes(r.iscrizione_id)} disabled={disabilitato} onChange={e=>spunta(r.iscrizione_id,e.target.checked,setSelezione)}/><span>{nomePersona(r)} <small>— {gruppi.find(g=>g.id===r.gruppo_id)?.nome || "Da assegnare"}</small></span></label>)}
+          <p>{selezione.length} selezionati {selezione.length>0 && <button type="button" className="ars-cres-gruppi-secondario" disabled={disabilitato} onClick={()=>setSelezione([])}>Deseleziona tutti</button>}</p>
+          <label className="ars-cres-gruppi-campo">Destinazione<select value={destinazione} onChange={e=>setDestinazione(e.target.value)} disabled={disabilitato}><option value="">Scegli un gruppo</option>{gruppi.map(g=><option key={g.id} value={g.id}>{g.nome}</option>)}<option value="liberi">Nessun gruppo (rimuovi assegnazione)</option></select></label>
+          <button type="button" className="ars-sac-conferma" disabled={disabilitato || !selezione.length || !destinazione} onClick={()=>operazione(destinazione==="liberi"?"libera":"assegna",destinazione==="liberi"?null:destinazione,null,selezione)}>Salva assegnazioni</button>
+        </>}
+      </div>
+    </>}
+  </section>;
+}
+
 const sezioniCresima = sezioniComunione.map(s => ({ ...s,
   ...(s.id === "celebrazioni" ? {nome:"Verso la Cresima"} : {}),
   ...(s.id === "catechisti" ? {descrizione:"Nomine e deleghe alla gestione"} : {}),
+  ...(s.id === "gruppi" ? {nome:"Gruppi di catechismo",descrizione:"Organizza i gruppi e assegna catechisti e cresimandi"} : {}),
   ...(s.id === "registro" ? {nome:"Registro delle Cresime",descrizione:"Consultazione, archivio e stampa delle Cresime"} : {}),
   ...(s.id === "iscrizioni" ? {nome:"Iscrizioni e documentazione",descrizione:"Nuove iscrizioni, rinnovi e prosecuzione del cammino di fede"} : {})
 }));
@@ -4070,7 +4184,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     onIndietro={() => { setRipresaSituazioneEconomica(true); setAnnoGestioneEconomica(null); }} />;
 
   return (
-    <main className={`ars-sacramenti-parroco ${privacyStampa ? "ars-privacy-stampa-attiva" : ""}`}>
+    <main className={`ars-sacramenti-parroco ${gestioneCondivisa ? "ars-sacramenti-condivisa" : ""} ${privacyStampa ? "ars-privacy-stampa-attiva" : ""}`}>
       <style>{STILE}</style>
       {confermaCambioInformativa && (
         <div className="ars-sac-conferma-sfondo">
@@ -4148,7 +4262,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
         <div className="ars-sac-griglia ars-sac-griglia-sezioni">
           {sezioni.map((s, i) => (
             <button type="button" key={s.id} className="ars-sac-card ars-sac-card-sezione"
-              disabled={modalitaCresima && !["impostazioni", "quote", "iscrizioni", "catechisti"].includes(s.id)} onClick={() => { setSezione(s.id); setMessaggio(""); }}>
+              disabled={modalitaCresima && !["impostazioni", "quote", "iscrizioni", "catechisti", "gruppi"].includes(s.id)} onClick={() => { setSezione(s.id); setMessaggio(""); }}>
               <span className="ars-sac-numero">{String(i + 1).padStart(2, "0")}</span>
               {!modalitaCresima && s.id === "registro" && <img src="/registro-prime-comunioni.webp" alt="" style={{width:100,maxWidth:"100%",height:132,objectFit:"contain",borderRadius:5}} />}
               <strong>{s.nome}</strong>
@@ -4157,7 +4271,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
               {modalitaCresima && s.id === "iscrizioni" && alertCresima?.rinviabili > 0 && <span style={{color:"#805915",fontWeight:600}}>{alertCresima.rinviabili} da integrare durante il percorso</span>}
               {modalitaCresima && s.id === "iscrizioni" && alertCresima?.errore && <span style={{color:"#805915"}}>Contatore non disponibile</span>}
               {s.id === "impostazioni" && <span className="ars-sac-etichetta">Prima fase</span>}
-              {modalitaCresima && !["impostazioni", "quote", "iscrizioni", "catechisti"].includes(s.id) && <span className="ars-sac-etichetta">In preparazione</span>}
+              {modalitaCresima && !["impostazioni", "quote", "iscrizioni", "catechisti", "gruppi"].includes(s.id) && <span className="ars-sac-etichetta">In preparazione</span>}
             </button>
           ))}
         </div></>
@@ -4195,7 +4309,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
             ))}
             <fieldset className="ars-sac-anno ars-sac-orari-sezione" disabled={!modifica || caricamento || operazione}>
               <legend>Giorni e orari del Catechismo</legend>
-              <p className="ars-sac-orari-intro">Puoi indicare gli orari già stabiliti, oppure comunicarli alle famiglie in seguito. I gruppi e le assegnazioni saranno organizzati nella card «Gruppi di catechismo e chat».</p>
+              <p className="ars-sac-orari-intro">Puoi indicare gli orari già stabiliti, oppure comunicarli alle famiglie in seguito. I gruppi e le assegnazioni saranno organizzati nella card «{modalitaCresima ? "Gruppi di catechismo" : "Gruppi di catechismo e chat"}».</p>
               {(modalitaCresima?anniCresima:[1, 2, 3].filter((anno) => anno <= Number(impostazioni.durata))).map((anno) => {
                 const configOrari = orariAnno(anno);
                 const definiti = configOrari.stato === "definiti";
@@ -4387,6 +4501,8 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
         <IscrizioniCresima key={`cresima-iscrizioni:${parrocchiaId}`} gestore parrocchiaId={parrocchiaId} nomeParrocchia={nomeParrocchia} annoAttivo={impostazioni.anno} />
       ) : modalitaCresima && sezione === "catechisti" ? (
         <CatechistiCresimaParroco key={`catechisti-cresima:${parrocchiaId}`} parrocchiaId={parrocchiaId} gestioneCondivisa={gestioneCondivisa} />
+      ) : modalitaCresima && sezione === "gruppi" ? (
+        <GruppiCresimaParroco key={`gruppi-cresima:${parrocchiaId}`} parrocchiaId={parrocchiaId} />
       ) : modalitaCresima ? (
         <section className="ars-sac-dettaglio"><p>Questa funzione della Cresima è in preparazione.</p></section>
       ) : sezione === "catechisti" ? (
@@ -4561,6 +4677,18 @@ const STILE = `
   body.ars-com-stampa-iscrizione .ars-com-sezione-domanda dl{grid-template-columns:1fr 1fr}
   body.ars-com-stampa-iscrizione .ars-com-informativa-stampa{break-before:page}
 }
+
+
+.ars-sacramenti-parroco.ars-sacramenti-condivisa{box-sizing:border-box;width:100%;min-height:100vh;max-width:none;margin:0;padding:32px max(18px,calc((100% - 960px)/2));background:#f7f3ed;color:#243c40}
+.ars-cres-gruppi{max-width:900px;text-align:left;color:#243c40}
+.ars-cres-gruppi *{box-sizing:border-box}
+.ars-cres-gruppi h4{font:700 1.18rem Georgia,serif;margin:12px 0;color:#624c2e}
+.ars-cres-gruppi-box{padding:16px;margin:14px 0;background:#fffaf0;border:1px solid #e2d2b3;border-radius:12px}
+.ars-cres-gruppi-box p{margin:8px 0;color:#3c5154;line-height:1.45}
+.ars-cres-gruppi-riepilogo{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}.ars-cres-gruppi-riepilogo span{flex:1;min-width:105px;background:#f5eddb;border-radius:9px;padding:12px;text-align:center}.ars-cres-gruppi-riepilogo strong{display:block;color:#a67a29;font-size:1.3rem}
+.ars-cres-gruppi-campo{display:flex;flex-direction:column;gap:6px;margin:12px 0;font-weight:600}.ars-cres-gruppi-campo input,.ars-cres-gruppi-campo select{width:100%;min-height:42px;padding:9px 12px;border:1px solid #c8b991;border-radius:8px;background:#fffefa;color:#243c40;font:inherit}
+.ars-cres-gruppi-spunta{display:flex;gap:10px;align-items:center;padding:9px 8px;margin:5px 0;border:1px solid #e6decb;border-radius:7px;background:#fffefa;cursor:pointer}.ars-cres-gruppi-spunta input{flex:0 0 auto;width:18px;height:18px}.ars-cres-gruppi-spunta small{color:#667679}
+.ars-cres-gruppi-secondario{padding:9px 12px;border:1px solid #c4a66a;background:#fffefa;color:#75541e;border-radius:8px;cursor:pointer;font:inherit;font-weight:600}.ars-cres-gruppi button:disabled{opacity:.55;cursor:not-allowed}.ars-cres-gruppi fieldset{margin:12px 0;border:1px solid #e2d2b3;border-radius:9px;padding:10px}
 
 .ars-sacramenti-parroco{max-width:960px;margin:0 auto;padding:18px;color:#243c40}
 .ars-sac-header{text-align:center;margin:14px 0 25px}
