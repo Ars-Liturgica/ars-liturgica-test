@@ -2,6 +2,7 @@ import moduloIdoneitaStandard from "./idoneita-Padrini-e-Madrine.pdf";
 import IscrizioniCresima, { statoPraticaCresima, leggiConfigurazioneCresima } from "./IscrizioniCresima";
 import RegistroPresenze from "./RegistroPresenze";
 import RegistroPresenzeCresima from "./RegistroPresenzeCresima";
+import VersoCresima from "./VersoCresima";
 import CalendarioCatechismo from "./CalendarioCatechismo";
 import CalendarioCresima from "./CalendarioCresima";
 import VersoPrimaComunione from "./VersoPrimaComunione";
@@ -3705,7 +3706,7 @@ function GruppiCresimaParroco({ parrocchiaId }) {
   </section>;
 }
 
-const sezioniCresima = sezioniComunione.map(s => ({ ...s,
+const sezioniCresima = sezioniComunione.filter(s => s.id !== "comunicazioni").map(s => ({ ...s,
   ...(s.id === "celebrazioni" ? {nome:"Verso la Cresima"} : {}),
   ...(s.id === "catechisti" ? {descrizione:"Nomine e deleghe alla gestione"} : {}),
   ...(s.id === "gruppi" ? {nome:"Gruppi di catechismo",descrizione:"Organizza i gruppi e assegna catechisti e cresimandi"} : {}),
@@ -4264,7 +4265,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
         <div className="ars-sac-griglia ars-sac-griglia-sezioni">
           {sezioni.map((s, i) => (
             <button type="button" key={s.id} className="ars-sac-card ars-sac-card-sezione"
-              disabled={modalitaCresima && !["impostazioni", "quote", "iscrizioni", "catechisti", "gruppi", "incontri", "presenze"].includes(s.id)} onClick={() => { setSezione(s.id); setMessaggio(""); }}>
+              disabled={modalitaCresima && !["impostazioni", "quote", "iscrizioni", "catechisti", "gruppi", "incontri", "presenze", "celebrazioni"].includes(s.id)} onClick={() => { setSezione(s.id); setMessaggio(""); }}>
               <span className="ars-sac-numero">{String(i + 1).padStart(2, "0")}</span>
               {!modalitaCresima && s.id === "registro" && <img src="/registro-prime-comunioni.webp" alt="" style={{width:100,maxWidth:"100%",height:132,objectFit:"contain",borderRadius:5}} />}
               <strong>{s.nome}</strong>
@@ -4273,7 +4274,7 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
               {modalitaCresima && s.id === "iscrizioni" && alertCresima?.rinviabili > 0 && <span style={{color:"#805915",fontWeight:600}}>{alertCresima.rinviabili} da integrare durante il percorso</span>}
               {modalitaCresima && s.id === "iscrizioni" && alertCresima?.errore && <span style={{color:"#805915"}}>Contatore non disponibile</span>}
               {s.id === "impostazioni" && <span className="ars-sac-etichetta">Prima fase</span>}
-              {modalitaCresima && !["impostazioni", "quote", "iscrizioni", "catechisti", "gruppi", "incontri", "presenze"].includes(s.id) && <span className="ars-sac-etichetta">In preparazione</span>}
+              {modalitaCresima && !["impostazioni", "quote", "iscrizioni", "catechisti", "gruppi", "incontri", "presenze", "celebrazioni"].includes(s.id) && <span className="ars-sac-etichetta">In preparazione</span>}
             </button>
           ))}
         </div></>
@@ -4509,6 +4510,8 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
         <CalendarioCresima key={`calendario-cresima:${parrocchiaId}`} parrocchiaId={parrocchiaId} />
       ) : modalitaCresima && sezione === "presenze" ? (
         <RegistroPresenzeCresima key={`presenze-cresima:${parrocchiaId}`} parrocchiaId={parrocchiaId} nomeParrocchia={nomeParrocchia} />
+      ) : modalitaCresima && sezione === "celebrazioni" ? (
+        <VersoCresima key={`verso-cresima:${parrocchiaId}:${impostazioni.anno}`} parrocchiaId={parrocchiaId} annoPastorale={impostazioni.anno} nomeParrocchia={nomeParrocchia} />
       ) : modalitaCresima ? (
         <section className="ars-sac-dettaglio"><p>Questa funzione della Cresima è in preparazione.</p></section>
       ) : sezione === "catechisti" ? (
