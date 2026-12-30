@@ -4,6 +4,7 @@ import CalendarioCatechismo from "./CalendarioCatechismo";
 import CalendarioCresima from "./CalendarioCresima";
 import RegistroPresenze from "./RegistroPresenze";
 import VersoPrimaComunione from "./VersoPrimaComunione";
+import VersoCresima from "./VersoCresima";
 import { supabase } from "../../../supabaseClient";
 import { IscrizioneOrdinaria } from "../AttivitaGruppi/AttivitaGruppiFedele";
 import IscrizioneGrestFedele from "../AttivitaGruppi/IscrizioneGrestFedele";
@@ -2471,6 +2472,8 @@ export default function SacramentiFedele({ tornaDashboard, utenteId = null, parr
             <IscrizioniCresima key={`cresima:${parrocchiaAttuale}`} parrocchiaId={parrocchiaAttuale} nomeParrocchia={nomeAttuale} />
           ) : sottocard.id === "gruppo" ? (
             <IlMioGruppoCresima parrocchiaId={parrocchiaAttuale} utenteId={utenteAttuale} />
+          ) : sottocard.id === "celebrazioni" ? (
+            <VersoCresima key={`verso-cresima:${parrocchiaAttuale}:${utenteAttuale}`} parrocchiaId={parrocchiaAttuale} utenteId={utenteAttuale} nomeParrocchia={nomeAttuale} solaLettura />
           ) : (
             <p>Questa sezione sarà disponibile prossimamente.</p>
           )}
