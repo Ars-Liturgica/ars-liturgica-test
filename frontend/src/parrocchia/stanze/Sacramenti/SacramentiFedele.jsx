@@ -1,6 +1,7 @@
 import IscrizioniCresima from "./IscrizioniCresima";
 import React, { useEffect, useRef, useState } from "react";
 import CalendarioCatechismo from "./CalendarioCatechismo";
+import CalendarioCresima from "./CalendarioCresima";
 import RegistroPresenze from "./RegistroPresenze";
 import VersoPrimaComunione from "./VersoPrimaComunione";
 import { supabase } from "../../../supabaseClient";
@@ -37,7 +38,7 @@ const sottocardComunione = [
 // Cresima — navigazione lato fedele (19 dicembre 2026).
 const sottocardCresima = [
   { id: "iscrizioni", nome: "Iscrizioni e documentazione", descrizione: "Domande e documenti", simbolo: "✎" },
-  { id: "gruppo", nome: "Il mio gruppo", descrizione: "Catechisti e cresimandi", simbolo: "👥" },
+  { id: "gruppo", nome: "Il mio gruppo", descrizione: "Catechisti, cresimandi e calendario", simbolo: <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 19v-2a6 6 0 0 1 12 0v2H3M16 4a3 3 0 0 1 0 6M18 13a5 5 0 0 1 3 4v2h-3"/></svg> },
   { id: "pagamenti", nome: "Quote e pagamenti", descrizione: "Contributi e versamenti", simbolo: "€" },
   { id: "celebrazioni", nome: "Verso la Cresima", descrizione: "Celebrazioni e indicazioni", simbolo: "✝" },
 ];
@@ -2266,12 +2267,13 @@ function DettaglioSottocard({ sezione, parrocchiaId, utenteId, nomeParrocchia, o
 // Il mio gruppo — card ordinaria Cresima, senza chat.
 function IlMioGruppoCresima({ parrocchiaId, utenteId }) {
   const [righe, setRighe] = useState([]);
+  const [sessioneCalendario, setSessioneCalendario] = useState(null);
   const [caricamento, setCaricamento] = useState(true);
   const [errore, setErrore] = useState("");
   const [versione, setVersione] = useState(0);
   useEffect(() => {
     let vivo = true;
-    setCaricamento(true); setErrore(""); setRighe([]);
+    setCaricamento(true); setErrore(""); setRighe([]); setSessioneCalendario(null);
     async function carica() {
       try {
         if (!parrocchiaId || !utenteId) throw new Error("Profilo non disponibile.");
@@ -2292,7 +2294,7 @@ function IlMioGruppoCresima({ parrocchiaId, utenteId }) {
         if (esito.error && /Sessione non disponibile/i.test(esito.error.message||"")) {sessione=await rinnova(); esito=await leggi();}
         if (esito.error) throw esito.error;
         if (!Array.isArray(esito.data)) throw new Error("Risposta non disponibile.");
-        if (vivo) setRighe(esito.data);
+        if (vivo) { setRighe(esito.data); setSessioneCalendario(sessione); }
       } catch (e) {if (vivo) setErrore("Non è stato possibile caricare il gruppo. Riprova.");}
       finally {if (vivo) setCaricamento(false);}
     }
@@ -2308,6 +2310,7 @@ function IlMioGruppoCresima({ parrocchiaId, utenteId }) {
       <h3>{nomeCompleto(r)}</h3><p>Anno pastorale {r.anno_pastorale} · {r.anno_percorso}° anno</p>
       {r.gruppo_id ? <><p><strong>Gruppo:</strong> {r.nome_gruppo}</p><p><strong>Catechisti:</strong> {(r.catechisti||[]).map(nomeCompleto).filter(Boolean).join(", ") || "Da definire"}</p></> : <p>Il gruppo di catechismo non è ancora stato assegnato.</p>}
     </article>)}
+    {righe.some(r=>r.gruppo_id) && sessioneCalendario && <div style={{marginTop:24,borderTop:"1px solid #e2d2b3",paddingTop:20}}><CalendarioCresima parrocchiaId={parrocchiaId} utenteId={utenteId} sessione={sessioneCalendario} solaLettura onRiprovaSessione={()=>setVersione(v=>v+1)} /></div>}
   </div>;
 }
 
