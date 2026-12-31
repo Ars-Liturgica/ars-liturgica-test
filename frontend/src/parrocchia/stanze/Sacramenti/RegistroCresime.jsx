@@ -12,39 +12,60 @@ const testo = v => v == null || v === '' ? '—' : String(v);
 const unisci = (...v) => v.filter(Boolean).join(' – ');
 const nominativo = (n,c) => [n,c].filter(Boolean).join(' ');
 const vuoto = () => ({});
-const filtriVuoti = () => ({n:'',a:'',v:''});
-const stampaVuota = () => ({v:'',dal:'',al:''});
+const filtriVuoti = () => ({n:'',a:''});
+const stampaVuota = () => ({dal:'',al:''});
 
-const gruppi = [
-  ['Anagrafica', [
-    ['cognome','Cognome'], ['nome','Nome'], ['luogo_nascita','Luogo di nascita'],
-    ['data_nascita','Data di nascita','date'],
-    ['genitore1','Primo genitore'], ['genitore2','Secondo genitore']
-  ]],
-  ['Battesimo', [
-    ['parrocchia_battesimo','Parrocchia del Battesimo'],
-    ['comune_battesimo','Comune del Battesimo'], ['data_battesimo','Data del Battesimo','date']
-  ]],
-  ['Padrino o madrina', [
-    ['padrino_madrina_nome','Nome'], ['padrino_madrina_cognome','Cognome'],
-    ['padrino_madrina_qualifica','Qualifica','qualifica'],
-    ['padrino_madrina_parrocchia','Parrocchia'], ['padrino_madrina_comune','Comune']
-  ]],
-  ['Eventuale secondo padrino o madrina', [
-    ['secondo_padrino_madrina_nome','Nome'], ['secondo_padrino_madrina_cognome','Cognome'],
-    ['secondo_padrino_madrina_qualifica','Qualifica','qualifica'],
-    ['secondo_padrino_madrina_parrocchia','Parrocchia'], ['secondo_padrino_madrina_comune','Comune']
-  ]],
-  ['Celebrazione', [
-    ['data_cresima','Data effettiva della Cresima','date'],
-    ['chiesa_cresima','Chiesa della Cresima'],
-    ['ministro_nome','Nome del ministro'], ['ministro_qualifica','Qualifica del ministro'],
-    ['annotazioni','Annotazioni','textarea']
-  ]]
+const campi = [
+  ['cognome','Cognome'], ['nome','Nome'], ['luogo_nascita','Luogo di nascita'],
+  ['data_nascita','Data di nascita','date'],
+  ['parrocchia_battesimo','Parrocchia / luogo del Battesimo'], ['data_battesimo','Data del Battesimo','date'],
+  ['ministro_nome','Ministro della Cresima'], ['chiesa_cresima','Chiesa della Cresima'],
+  ['data_cresima','Data della Cresima','date'],
+  ['padrino','Nome e cognome del padrino'], ['madrina','Nome e cognome della madrina'],
+  ['annotazioni','Annotazioni','textarea']
 ];
-const campi = gruppi.flatMap(([,c])=>c);
 const etichette = Object.fromEntries(campi.map(([k,t])=>[k,t]));
 const necessario = new Set(['nome','cognome','data_cresima']);
+const pulito = v => String(v ?? '').trim();
+const unisciLuogo = (a,b) => [...new Set([a,b].map(pulito).filter(Boolean))].join(' – ');
+const ministro = r => [r?.ministro_qualifica,r?.ministro_nome].map(pulito).filter(Boolean).join(' ');
+const sponsorSlots = r => ['padrino_madrina','secondo_padrino_madrina'].map(prefix=>({
+  nome:nominativo(r?.[prefix+'_nome'],r?.[prefix+'_cognome']),
+  qualifica:pulito(r?.[prefix+'_qualifica']).toLowerCase()
+})).filter(x=>x.nome);
+function sponsorForm(r) {
+  const x={padrino:'',madrina:'',sponsorDaVerificare:false,sponsorExtra:''};
+  const nonClassificati=[];
+  for(const a of sponsorSlots(r)){
+    const ruolo=a.qualifica==='padrino'?'padrino':a.qualifica==='madrina'?'madrina':null;
+    if(ruolo&&!x[ruolo])x[ruolo]=a.nome;
+    else nonClassificati.push(a.nome);
+  }
+  // Nessun ruolo viene attribuito automaticamente a una persona ambigua.
+  if(nonClassificati.length){x.sponsorDaVerificare=true;x.sponsorExtra=nonClassificati.join(' · ');}
+  return x;
+}
+function datiVisibili(r) {
+  const base=Object.fromEntries(campi.map(([k])=>[k,r?.[k]??'']));
+  return {...base,...sponsorForm(r),
+    parrocchia_battesimo:unisciLuogo(r?.parrocchia_battesimo,r?.comune_battesimo),
+    ministro_nome:ministro(r),
+    id:r?.id, numero:r?.numero, pagina:r?.pagina,
+    iscrizione_id:r?.iscrizione_id, celebrazione_id:r?.celebrazione_id,
+    anno_pastorale:r?.anno_pastorale};
+}
+function sponsorPayload(f) {
+  const persone=[{n:pulito(f.padrino),q:'padrino'},{n:pulito(f.madrina),q:'madrina'}].filter(a=>a.n);
+  const a=persone[0], b=persone[1];
+  return {padrino_madrina_nome:a?.n||null,padrino_madrina_cognome:null,padrino_madrina_qualifica:a?.q||null,
+    secondo_padrino_madrina_nome:b?.n||null,secondo_padrino_madrina_cognome:null,secondo_padrino_madrina_qualifica:b?.q||null};
+}
+function stampaSponsor(r) {
+  return sponsorSlots(r).map(a=>({
+    etichetta:a.qualifica==='padrino'?'Padrino':a.qualifica==='madrina'?'Madrina':'Padrino / madrina',
+    nome:a.nome
+  }));
+}
 
 async function rpc(n, p) {
   const {data,error} = await supabase.rpc('ars_cresima_registro_'+n,p);
@@ -76,10 +97,10 @@ function finestra(titolo) {
     .front{padding-top:37mm;text-align:center;min-height:230mm}
     .front h1{margin-top:22mm}.front .periodo{margin-top:22mm;font-size:15pt}
     .pagina{text-align:right;font-size:10pt;font-weight:bold}
-    .voce{border:1px solid #222;display:grid;grid-template-columns:16mm 1fr;
-          break-inside:avoid;page-break-inside:avoid;margin:3mm 0;min-height:44mm;font-size:10pt}
-    .voce>div{padding:2.4mm;overflow-wrap:anywhere}.voce>div:first-child{border-right:1px solid #222}
-    .voce p{margin:1.2mm 0}.voce strong{font-size:12pt}
+    .voce{border:1px solid #444;display:grid;grid-template-columns:48mm 1fr;
+          break-inside:avoid;page-break-inside:avoid;margin:3mm 0;min-height:108mm;font-size:11pt}
+    .voce>div{padding:4mm;overflow-wrap:anywhere}.voce>div:first-child{border-right:1px solid #444;display:flex;flex-direction:column;justify-content:space-between}
+    .voce p{margin:2.5mm 0}.voce strong{font-size:13pt}.atto-numero{font-size:15pt;font-weight:bold}.atto-note{font-size:10pt;min-height:20mm}.atto-corpo{display:flex;flex-direction:column;justify-content:space-between}.atto-corpo p{line-height:1.35}
     .firme{display:flex;justify-content:space-between;gap:4mm;margin-top:3mm;font-size:9pt}
     .indice{border-collapse:collapse;width:100%;font-size:11pt}
     .indice th,.indice td{border-bottom:1px solid #bbb;padding:2mm;text-align:left}
@@ -107,32 +128,29 @@ function intestazione(d,h,classe=''){
 }
 function frontespizio(d,h) {
   const f=el(d,'section','','foglio front');
-  f.append(intestazione(d,h),el(d,'h1','REGISTRO DELLE CRESIME'));
-  if(h.volume)f.append(el(d,'h2','Volume '+h.volume));
+  f.append(intestazione(d,h),el(d,'h1','REGISTRO DEGLI ATTI DI CRESIMA'));
   const p=el(d,'p',`DAL ${h.periodo_dal?dataIT(h.periodo_dal):'________________'} AL ${h.periodo_al?dataIT(h.periodo_al):'________________'}`,'periodo');
   f.append(p);d.body.append(f);
 }
-function sponsor(r,prefix) {
-  const n=nominativo(r[prefix+'_nome'],r[prefix+'_cognome']);
-  return [r[prefix+'_qualifica'],n,unisci(r[prefix+'_parrocchia'],r[prefix+'_comune'])].filter(Boolean).join(' · ');
-}
 function attoStampa(d,r) {
-  const v=el(d,'div','','voce'), n=el(d,'div','N. '+r.numero), b=el(d,'div','');
-  b.append(
-    el(d,'strong',nome(r)),
-    el(d,'p',`Nato/a a ${testo(r.luogo_nascita)} il ${dataIT(r.data_nascita)}`),
-    el(d,'p',`Figlio/a di ${testo(r.genitore1)} e di ${testo(r.genitore2)}`),
-    el(d,'p',`Battesimo: ${testo(unisci(r.parrocchia_battesimo,r.comune_battesimo))} · ${dataIT(r.data_battesimo)}`),
-    el(d,'p',`Cresima: ${dataIT(r.data_cresima)} · Chiesa: ${testo(r.chiesa_cresima)}`),
-    el(d,'p','Ministro: '+testo([r.ministro_qualifica,r.ministro_nome].filter(Boolean).join(' '))),
-    el(d,'p','Padrino o madrina: '+testo(sponsor(r,'padrino_madrina')))
-  );
-  const secondo=sponsor(r,'secondo_padrino_madrina');
-  if(secondo)b.append(el(d,'p','Secondo padrino o madrina: '+secondo));
-  b.append(el(d,'p','Annotazioni: '+testo(r.annotazioni)));
+  const v=el(d,'div','','voce'), lato=el(d,'div',''), b=el(d,'div','','atto-corpo');
+  const rif=el(d,'div','');
+  rif.append(el(d,'p','ATTO DI CRESIMA'),el(d,'p','N. '+r.numero,'atto-numero'),el(d,'strong',nome(r)));
+  const note=el(d,'div','','atto-note');
+  note.append(el(d,'p','Annotazioni'),el(d,'p',testo(r.annotazioni)));
+  lato.append(rif,note);
+  const dati=el(d,'div','');
+  dati.append(el(d,'strong',nome(r)),
+    el(d,'p',`Nascita: ${testo(r.luogo_nascita)} · ${dataIT(r.data_nascita)}`),
+    el(d,'p',`Battesimo: ${testo(unisciLuogo(r.parrocchia_battesimo,r.comune_battesimo))} · ${dataIT(r.data_battesimo)}`),
+    el(d,'p','Ministro della Confermazione: '+testo(ministro(r))),
+    el(d,'p',`Chiesa: ${testo(r.chiesa_cresima)} · ${dataIT(r.data_cresima)}`));
+  const persone=stampaSponsor(r);
+  if(persone.length)persone.forEach(a=>dati.append(el(d,'p',a.etichetta+': '+a.nome)));
+  else dati.append(el(d,'p','Padrino / madrina: —'));
   const firme=el(d,'div','','firme');
-  firme.append(el(d,'span','Timbro'),el(d,'span','Firma del Parroco __________________'));
-  b.append(firme);v.append(n,b);return v;
+  firme.append(el(d,'span','Timbro'),el(d,'span','Il Parroco __________________'));
+  b.append(dati,firme);v.append(lato,b);return v;
 }
 function stampaPagine(d,rows) {
   const m=new Map();
@@ -146,7 +164,7 @@ function stampaPagine(d,rows) {
   for(const righe of pagine){
     righe.sort((a,b)=>a.numero-b.numero);
     const f=el(d,'section','','foglio');
-    f.append(el(d,'p',`Volume ${righe[0].volume} — Pagina ${righe[0].pagina}`,'pagina'));
+    f.append(el(d,'p',`Pagina ${righe[0].pagina}`,'pagina'));
     righe.forEach(r=>f.append(attoStampa(d,r)));
     d.body.append(f);
   }
@@ -156,12 +174,12 @@ function stampaIndice(d,rows) {
   const f=el(d,'section','','foglio');
   f.append(el(d,'h2','INDICE ALFABETICO DELLE CRESIME'));
   const t=el(d,'table','','indice'), th=el(d,'thead',''), tr=el(d,'tr','');
-  ['Cognome e nome','Volume','Pagina','N. atto'].forEach(x=>tr.append(el(d,'th',x)));
+  ['Cognome e nome','Pagina','N. atto'].forEach(x=>tr.append(el(d,'th',x)));
   th.append(tr);t.append(th);
   const tb=el(d,'tbody','');
   for(const r of rows){
     const row=el(d,'tr','');
-    [nome(r),r.volume,r.pagina,r.numero].forEach(x=>row.append(el(d,'td',testo(x))));
+    [nome(r),r.pagina,r.numero].forEach(x=>row.append(el(d,'td',testo(x))));
     tb.append(row);
   }
   t.append(tb);f.append(t);
@@ -178,14 +196,12 @@ function stampaCertificato(d,ris){
   const f=el(d,'section','','cert');
   f.append(intestazione(d,h),el(d,'p',unisci(h.indirizzo,h.comune,h.provincia)),
     el(d,'h1','CERTIFICATO DI CRESIMA'),
-    el(d,'p',`Dal Registro delle Cresime — Volume ${testo(r.volume)}, pagina ${testo(r.pagina)}, atto n. ${testo(r.numero)}, risulta che`),
+    el(d,'p',`Dal Registro delle Cresime — pagina ${testo(r.pagina)}, atto n. ${testo(r.numero)}, risulta che`),
     el(d,'p',nome(r),'nominativo'),
     el(d,'p',`nato/a a ${testo(r.luogo_nascita)} il ${dataIT(r.data_nascita)},`));
-  if(r.genitore1||r.genitore2)f.append(el(d,'p',`figlio/a di ${testo(r.genitore1)} e di ${testo(r.genitore2)},`));
   f.append(el(d,'p',`ha ricevuto il Sacramento della Confermazione il giorno ${dataIT(r.data_cresima)}${r.chiesa_cresima?' nella Chiesa di '+r.chiesa_cresima:''}.`));
-  if(r.ministro_nome)f.append(el(d,'p','Ministro: '+[r.ministro_qualifica,r.ministro_nome].filter(Boolean).join(' ')));
-  if(sponsor(r,'padrino_madrina'))f.append(el(d,'p','Padrino o madrina: '+sponsor(r,'padrino_madrina')));
-  if(sponsor(r,'secondo_padrino_madrina'))f.append(el(d,'p','Secondo padrino o madrina: '+sponsor(r,'secondo_padrino_madrina')));
+  if(ministro(r))f.append(el(d,'p','Ministro: '+ministro(r)));
+  stampaSponsor(r).forEach(a=>f.append(el(d,'p',a.etichetta+': '+a.nome)));
   f.append(el(d,'p','In fede.'),el(d,'p',`${h.comune||''}, ${dataIT(ris.data_rilascio)}`));
   const firma=el(d,'div','','firma');
   firma.append(el(d,'span','Timbro parrocchiale'),el(d,'span','Il Parroco __________________'));
@@ -194,13 +210,6 @@ function stampaCertificato(d,ris){
 function Campo({k,t,ty,val,onChange,disabled}){
   return <label>{t}{necessario.has(k)?' *':''}
     {ty==='textarea'?<textarea value={val??''} onChange={e=>onChange(k,e.target.value)} disabled={disabled} rows={3}/>
-      :ty==='qualifica'?<select value={val??''} onChange={e=>onChange(k,e.target.value)} disabled={disabled}>
-        <option value="">Seleziona</option>
-        {val&&!['padrino','madrina','Padrino','Madrina'].includes(val)&&<option value={val}>{val}</option>}
-        <option value="padrino">Padrino</option><option value="madrina">Madrina</option>
-        {val==='Padrino'&&<option value="Padrino">Padrino</option>}
-        {val==='Madrina'&&<option value="Madrina">Madrina</option>}
-      </select>
       :<input type={ty||'text'} max={ty==='date'?oggi():undefined} value={val??''}
         onChange={e=>onChange(k,e.target.value)} disabled={disabled} required={necessario.has(k)}/>}
   </label>;
@@ -210,8 +219,7 @@ export default function RegistroCresime(props) {
   return <RegistroCresimeInterno key={props.parrocchiaId} {...props}/>;
 }
 
-function RegistroCresimeInterno({parrocchiaId,onIndietro}) {
-  const [aperto,setAperto]=useState(false);
+function RegistroCresimeInterno({parrocchiaId}) {
   const [sezione,setSezione]=useState('registrazione');
   const [busy,setBusy]=useState(false);
   const [err,setErr]=useState('');
@@ -237,11 +245,7 @@ function RegistroCresimeInterno({parrocchiaId,onIndietro}) {
   const p={p_parrocchia_id:parrocchiaId};
 
   useEffect(()=>{
-    setAperto(false);setSezione('registrazione');setBusy(false);lavoro.current=false;
-    setModo('');setForm(vuoto());setOriginale(null);setMotivo('');setStorico(null);
-    setImpost({});setSalto(null);setStoricoNum(null);setCandidati([]);setRicercaCand('');
-    setRighe([]);setFiltri({});setF(filtriVuoti());setStampa(stampaVuota());
-    setRicercaCert('');setCertRows([]);setCertCercato(false);setErr('');setMsg('');
+    if(parrocchiaId)run(()=>Promise.all([caricaImpost(),caricaFiltri(),caricaCandidati('')]));
   },[parrocchiaId]);
 
   async function run(fn){
@@ -250,21 +254,18 @@ function RegistroCresimeInterno({parrocchiaId,onIndietro}) {
     try{await fn();}catch(e){setErr(e?.message||'Operazione non riuscita.');}
     finally{lavoro.current=false;setBusy(false);}
   }
-  async function caricaImpost(){setImpost(await rpc('impostazioni',p));}
+  async function caricaImpost(){const a=await rpc('impostazioni',p);setImpost({...a,prossimo_numero:a.prossimo_numero??1});}
   async function caricaFiltri(){setFiltri(await rpc('filtri',p));}
   async function caricaCandidati(n=ricercaCand){
     setCandidati(arr(await rpc('candidati',{...p,p_celebrazione_id:null,p_nominativo:n||null})));
   }
   async function caricaRegistro(x=f){
-    const r=await rpc('elenco',{...p,p_nominativo:x.n||null,p_anno:x.a?Number(x.a):null,p_volume:x.v||null});
+    const r=await rpc('elenco',{...p,p_nominativo:x.n||null,p_anno:x.a?Number(x.a):null,p_volume:null});
     setRighe(arr(r));await caricaFiltri();
   }
-  function apri(){
-    setAperto(true);setSezione('registrazione');setModo('');
-    run(()=>Promise.all([caricaImpost(),caricaFiltri(),caricaCandidati('')]));
-  }
   function seleziona(s){
-    if(modo&&!window.confirm('Chiudere la scheda senza salvare eventuali modifiche?'))return;
+    if(s===sezione)return;
+    if(modo&&schedaModificata()&&!window.confirm('Chiudere senza salvare le modifiche?'))return;
     setModo('');setSalto(null);setStorico(null);setSezione(s);
     run(async()=>{
       if(s==='registrazione')await Promise.all([caricaImpost(),caricaCandidati()]);
@@ -273,12 +274,10 @@ function RegistroCresimeInterno({parrocchiaId,onIndietro}) {
       if(s==='impostazioni')await caricaImpost();
     });
   }
+  function schedaModificata(){return campi.some(([k])=>pulito(form[k])!==pulito(originale?.[k]))||!!motivo.trim();}
+  function chiudiConConferma(){if(!schedaModificata()||window.confirm('Chiudere senza salvare le modifiche?'))chiudiScheda();}
   function chiudiScheda(){
     setModo('');setForm(vuoto());setOriginale(null);setMotivo('');setStorico(null);
-  }
-  function torna(){
-    if(modo&&!window.confirm('Chiudere la scheda senza salvare eventuali modifiche?'))return;
-    chiudiScheda();setAperto(false);onIndietro?.();
   }
   function manuale(){
     setForm(vuoto());setOriginale(null);setMotivo('');setStorico(null);setModo('manuale');
@@ -287,7 +286,7 @@ function RegistroCresimeInterno({parrocchiaId,onIndietro}) {
     if(r.gia_registrato)return;
     run(async()=>{
       const dati=await rpc('dati',{...p,p_iscrizione_id:r.iscrizione_id,p_celebrazione_id:r.celebrazione_id||null});
-      setForm(dati);setOriginale(null);setMotivo('');setStorico(null);
+      setForm(datiVisibili(dati));setOriginale(datiVisibili(dati));setMotivo('');setStorico(null);
       setModo(dati.celebrazione_id?'celebrazione':'certificati');
     });
   }
@@ -295,45 +294,57 @@ function RegistroCresimeInterno({parrocchiaId,onIndietro}) {
     run(async()=>{
       const x=await rpc('scheda',{...p,p_registrazione_id:r.id});
       if(!x.atto)throw new Error('Scheda non disponibile.');
-      setForm(x.atto);setOriginale(x.atto);setModo('scheda');setMotivo('');setStorico(null);
+      setForm(datiVisibili(x.atto));setOriginale(datiVisibili(x.atto));setModo('scheda');setMotivo('');setStorico(null);
     });
   }
   const cambia=(k,v)=>setForm(x=>({...x,[k]:v}));
   const cambiaImp=(k,v)=>{setImpost(x=>({...x,[k]:v}));setSalto(null);};
 
+  const numerazionePronta=!!impost.numerazione_attiva && Number(impost.posti_per_pagina)===2 && Number(impost.posti_preoccupati)===0;
   function salvaAtto(){
-    const dati=Object.fromEntries(campi.map(([k])=>[k,String(form[k]??'').trim()||null]));
+    const dati=Object.fromEntries(campi.filter(([k])=>!['padrino','madrina'].includes(k)).map(([k])=>[k,pulito(form[k])||null]));
     if(!dati.nome||!dati.cognome||!dati.data_cresima||dati.data_cresima>oggi()){
       setErr('Completa il nominativo e la data effettiva della Cresima.');return;
     }
     if(modo==='scheda'&&!motivo.trim()){setErr('Indica il motivo della rettifica.');return;}
-    if(modo!=='scheda'&&!impost.numerazione_attiva){setErr('Configura prima la numerazione nelle impostazioni.');return;}
-    if(!window.confirm(modo==='scheda'?'Confermare la rettifica dell’atto?':'Registrare definitivamente questo atto?'))return;
+    if(modo!=='scheda'&&!numerazionePronta){setErr('Configura prima la numerazione nelle impostazioni.');return;}
+    const sponsorCambiati=pulito(form.padrino)!==pulito(originale?.padrino)||pulito(form.madrina)!==pulito(originale?.madrina);
+    const avvisoSponsor=form.sponsorDaVerificare&&(modo!=='scheda'||sponsorCambiati)
+      ? ' I nominativi non assegnati non saranno riportati nell’atto.' : '';
+    if(!window.confirm((modo==='scheda'?'Confermare la rettifica dell’atto?':'Registrare definitivamente questo atto?')+avvisoSponsor))return;
     run(async()=>{
       if(modo==='scheda'){
-        const patch=Object.fromEntries(Object.entries(dati).filter(([k,v])=>v!==(String(originale?.[k]??'').trim()||null)));
+        const patch=Object.fromEntries(Object.entries(dati).filter(([k,v])=>v!==(pulito(originale?.[k])||null)));
+        if('parrocchia_battesimo' in patch)patch.comune_battesimo=null;
+        if('ministro_nome' in patch)patch.ministro_qualifica=null;
+        if(sponsorCambiati){
+          Object.assign(patch,sponsorPayload(form),{
+            padrino_madrina_parrocchia:null,padrino_madrina_comune:null,
+            secondo_padrino_madrina_parrocchia:null,secondo_padrino_madrina_comune:null
+          });
+        }
         const a=await rpc('rettifica',{...p,p_registrazione_id:form.id,p_dati:patch,p_motivo:motivo.trim()});
         chiudiScheda();await caricaRegistro();setMsg(a.modificato?'Rettifica salvata.':'Nessuna modifica da salvare.');
       }else{
-        const payload={...dati,anno_pastorale:form.anno_pastorale||null,
+        const payload={...dati,...sponsorPayload(form),anno_pastorale:form.anno_pastorale||null,
           iscrizione_id:form.iscrizione_id||null,celebrazione_id:form.celebrazione_id||null};
         const a=await rpc('inserisci',{...p,p_dati:payload,p_origine:modo});
         chiudiScheda();
         await Promise.all([caricaImpost(),caricaCandidati(),caricaFiltri()]);
-        setMsg(a.gia_registrato?'Il nominativo risulta già registrato.':`Atto n. ${a.riferimenti.numero} registrato. Volume ${a.riferimenti.volume}, pagina ${a.riferimenti.pagina}.`);
+        setMsg(a.gia_registrato?'Il nominativo risulta già registrato.':`Atto n. ${a.riferimenti.numero} registrato. Pagina ${a.riferimenti.pagina}.`);
       }
     });
   }
   function richiestaImpost(){
-    const num=k=>impost[k]==null||impost[k]===''?null:Number(impost[k]);
-    const args={...p,p_volume:String(impost.volume||'').trim(),p_pagina:num('pagina'),
-      p_prossimo_numero:num('prossimo_numero'),p_posti_per_pagina:num('posti_per_pagina'),
-      p_posti_preoccupati:num('posti_preoccupati')??0,p_conferma_salto:false,p_numero_atteso:null};
-    if(!args.p_volume||![args.p_pagina,args.p_prossimo_numero,args.p_posti_per_pagina].every(n=>Number.isSafeInteger(n)&&n>0)
-      ||!Number.isSafeInteger(args.p_posti_preoccupati)||args.p_posti_preoccupati<0||args.p_posti_preoccupati>=args.p_posti_per_pagina){
-      setErr('Controlla volume, pagina, prossimo numero e posti per pagina.');return;
+    const prossimo=Number(impost.prossimo_numero);
+    if(!Number.isSafeInteger(prossimo)||prossimo<1||prossimo>=2147483647){
+      setErr('Inserisci un numero di atto intero e positivo.');return;
     }
-    return args;
+    // Il volume è soltanto un riferimento interno. Le pagine proseguono automaticamente.
+    return {...p,p_volume:impost.ultimo_numero!=null?(impost.volume||'1'):'1',
+      p_pagina:impost.ultimo_numero!=null?(Number(impost.pagina)||1):1,
+      p_prossimo_numero:prossimo,p_posti_per_pagina:2,p_posti_preoccupati:0,
+      p_conferma_salto:false,p_numero_atteso:null};
   }
   async function eseguiImpost(args){
     const a=await rpc('posizione_salva',args);
@@ -355,7 +366,7 @@ function RegistroCresimeInterno({parrocchiaId,onIndietro}) {
     let win;try{win=finestra('Registro delle Cresime');}catch(e){setErr(e.message);return;}
     run(async()=>{
       try{
-        const a=await rpc('stampa',{...p,p_volume:stampa.v||null,p_dal:stampa.dal||null,p_al:stampa.al||null});
+        const a=await rpc('stampa',{...p,p_volume:null,p_dal:stampa.dal||null,p_al:stampa.al||null});
         stampaRegistro(win.d,a,m);
       }catch(e){win.w.close();throw e;}
     });
@@ -375,12 +386,6 @@ function RegistroCresimeInterno({parrocchiaId,onIndietro}) {
   }
 
   if(!parrocchiaId)return <p>Parrocchia non disponibile.</p>;
-  if(!aperto)return <div style={{textAlign:'center',padding:'12px 0'}}>
-    <button type="button" onClick={apri} style={{padding:'14px 22px',border:'1px solid #a68e62',borderRadius:10,background:'#fffaf0',color:'#735327',font:'inherit',cursor:'pointer'}}>
-      📖 <strong>Apri il Registro delle Cresime</strong>
-    </button>
-  </div>;
-
   const mostraForm=!!modo;
   return <section className="ars-registro-cresime">
     <style>{`
@@ -408,8 +413,6 @@ function RegistroCresimeInterno({parrocchiaId,onIndietro}) {
       .ars-registro-cresime .ref{background:#f7f3e8;padding:10px;border-radius:8px}
       .ars-registro-cresime .hist{overflow-wrap:anywhere}
     `}</style>
-    <button type="button" onClick={torna} disabled={busy}>‹ Indietro</button>
-    <h2>Registro delle Cresime</h2>
     <nav className="tabs" aria-label="Sezioni del registro">
       {[['registrazione','Registrazione'],['consultazione','Consultazione'],['stampe','Stampe e certificati'],['impostazioni','Impostazioni']].map(([s,t])=>
         <button key={s} type="button" aria-current={sezione===s?'page':undefined} disabled={busy} onClick={()=>seleziona(s)}>{t}</button>)}
@@ -419,9 +422,9 @@ function RegistroCresimeInterno({parrocchiaId,onIndietro}) {
     {busy&&<p role="status">Operazione in corso…</p>}
 
     {sezione==='registrazione'&&<>
-      {!impost.numerazione_attiva&&!busy&&<div className="alert">Prima di registrare un atto, configura la numerazione.
+      {!numerazionePronta&&!busy&&<div className="alert">Prima di registrare un atto, configura la numerazione.
         <div><button onClick={()=>seleziona('impostazioni')}>Vai alle impostazioni</button></div></div>}
-      {impost.numerazione_attiva&&<p className="ref">Volume {testo(impost.volume)} · Prossimo numero <strong>{testo(impost.prossimo_numero)}</strong></p>}
+      {numerazionePronta&&<p className="ref">Numero del prossimo atto <strong>{testo(impost.prossimo_numero)}</strong></p>}
       {!mostraForm&&<>
         <button className="pr" disabled={busy} onClick={manuale}>Aggiungi una registrazione manuale</button>
         <article>
@@ -450,8 +453,6 @@ function RegistroCresimeInterno({parrocchiaId,onIndietro}) {
           <label>Cognome e nome<input value={f.n} onChange={e=>setF(x=>({...x,n:e.target.value}))}/></label>
           <label>Anno<select value={f.a} onChange={e=>setF(x=>({...x,a:e.target.value}))}><option value="">Tutti gli anni</option>
             {arr(filtri.anni).map(a=><option key={a} value={a}>{a}</option>)}</select></label>
-          <label>Volume<select value={f.v} onChange={e=>setF(x=>({...x,v:e.target.value}))}><option value="">Tutti i volumi</option>
-            {arr(filtri.volumi).map(v=><option key={v}>{v}</option>)}</select></label>
         </div>
         <button type="submit" className="pr" disabled={busy}>Cerca nel registro</button>
         <button type="button" disabled={busy} onClick={()=>{const x=filtriVuoti();setF(x);run(()=>caricaRegistro(x));}}>Azzera filtri</button>
@@ -460,7 +461,7 @@ function RegistroCresimeInterno({parrocchiaId,onIndietro}) {
       {!busy&&!righe.length&&<p className="muted">Nessuna registrazione trovata.</p>}
       {righe.map(r=><article key={r.id}>
         <strong>{nome(r)}</strong>
-        <p>Atto n. {r.numero} · Volume {r.volume} · Pagina {r.pagina}</p>
+        <p>Atto n. {r.numero} · Pagina {r.pagina}</p>
         <p className="muted">Cresima: {dataIT(r.data_cresima)} · {r.chiesa_cresima||'—'}</p>
         <button disabled={busy} onClick={()=>apriScheda(r)}>Apri scheda</button>
         <button disabled={busy} onClick={()=>certificato(r)}>Stampa certificato</button>
@@ -469,17 +470,18 @@ function RegistroCresimeInterno({parrocchiaId,onIndietro}) {
 
     {mostraForm&&<article>
       <h3>{modo==='scheda'?'Atto: '+nome(form):'Nuova registrazione'}</h3>
-      {modo==='scheda'?<p className="ref">Atto n. {form.numero} · Volume {form.volume} · Pagina {form.pagina}</p>:
+      {modo==='scheda'?<p className="ref">Atto n. {form.numero} · Pagina {form.pagina}</p>:
         <p className="muted">Verifica i dati prima della registrazione definitiva. Il numero sarà assegnato automaticamente.</p>}
       <form onSubmit={e=>{e.preventDefault();salvaAtto();}}>
-        {gruppi.map(([titolo,lista])=><div className="form-section" key={titolo}>
-          <h4>{titolo}</h4>
-          <div className="fields">{lista.map(([k,t,ty])=><Campo key={k} k={k} t={t} ty={ty} val={form[k]} onChange={cambia} disabled={busy}/>)}</div>
-        </div>)}
+        {form.sponsorDaVerificare&&<p className="alert">Nominativi da verificare: {form.sponsorExtra}. Inseriscili nei campi appropriati se devono comparire nell'atto.</p>}
+        <div className="fields">{campi.filter(([k])=>k!=='annotazioni').map(([k,t,ty])=>
+          <Campo key={k} k={k} t={t} ty={ty} val={form[k]} onChange={cambia} disabled={busy}/>
+        )}</div>
+        <Campo k="annotazioni" t="Annotazioni" ty="textarea" val={form.annotazioni} onChange={cambia} disabled={busy}/>
         {modo==='scheda'&&<label>Motivo della rettifica *<textarea rows={2} value={motivo} onChange={e=>setMotivo(e.target.value)}/></label>}
         <button type="submit" className="pr" disabled={busy}>{modo==='scheda'?'Salva rettifica':'Registra definitivamente'}</button>
         {modo==='scheda'&&<button type="button" disabled={busy} onClick={()=>certificato(form)}>Stampa certificato registrato</button>}
-        <button type="button" disabled={busy} onClick={chiudiScheda}>Chiudi</button>
+        <button type="button" disabled={busy} onClick={chiudiConConferma}>Chiudi</button>
       </form>
       {modo==='scheda'&&<details onToggle={e=>{if(e.currentTarget.open&&!storico)run(async()=>setStorico(arr(await rpc('rettifiche_elenco',{...p,p_registrazione_id:form.id}))));}}>
         <summary>Storico delle rettifiche</summary>
@@ -487,8 +489,8 @@ function RegistroCresimeInterno({parrocchiaId,onIndietro}) {
         {storico?.map(r=><article className="hist" key={r.id}>
           <strong>{dataOra(r.creato_il)}</strong><p>{r.motivo}</p>
           <p className="muted">Identificativo operatore: {testo(r.operatore_id)}</p>
-          {campi.filter(([k])=>r.dati_precedenti?.[k]!==r.dati_successivi?.[k]).map(([k])=>
-            <p key={k}><strong>{etichette[k]}:</strong> {testo(r.dati_precedenti?.[k])} → {testo(r.dati_successivi?.[k])}</p>)}
+          {campi.filter(([k])=>datiVisibili(r.dati_precedenti)[k]!==datiVisibili(r.dati_successivi)[k]).map(([k])=>
+            <p key={k}><strong>{etichette[k]}:</strong> {testo(datiVisibili(r.dati_precedenti)[k])} → {testo(datiVisibili(r.dati_successivi)[k])}</p>)}
         </article>)}
       </details>}
     </article>}
@@ -497,8 +499,6 @@ function RegistroCresimeInterno({parrocchiaId,onIndietro}) {
       <article>
         <h3>Registro delle Cresime</h3>
         <div className="fields">
-          <label>Volume<select value={stampa.v} onChange={e=>setStampa(x=>({...x,v:e.target.value}))}>
-            <option value="">Tutti i volumi</option>{arr(filtri.volumi).map(v=><option key={v}>{v}</option>)}</select></label>
           <label>Dal<input type="date" value={stampa.dal} onChange={e=>setStampa(x=>({...x,dal:e.target.value}))}/></label>
           <label>Al<input type="date" value={stampa.al} onChange={e=>setStampa(x=>({...x,al:e.target.value}))}/></label>
         </div>
@@ -525,17 +525,14 @@ function RegistroCresimeInterno({parrocchiaId,onIndietro}) {
     {sezione==='impostazioni'&&<>
       <article>
         <h3>Numerazione del registro</h3>
-        <p className="ref">Ultimo atto registrato: <strong>{impost.ultimo_numero??'Nessuno'}</strong>
-          {impost.numero_atteso!=null&&<> · Numero atteso: <strong>{impost.numero_atteso}</strong></>}</p>
-        <p className="muted">Imposta il primo numero o modifica il prossimo atto. La numerazione prosegue automaticamente; eventuali salti richiedono conferma.</p>
+        <p className="ref">Ultimo atto registrato: <strong>{impost.ultimo_numero??'Nessuno'}</strong></p>
         <form onSubmit={e=>{e.preventDefault();salvaImpost();}}>
-          <div className="fields">
-            {[['volume','Volume'],['pagina','Pagina'],['prossimo_numero','Prossimo numero'],['posti_per_pagina','Atti per pagina'],['posti_preoccupati','Posti già occupati sul registro cartaceo']].map(([k,t])=>
-              <label key={k}>{t}<input required={k!=='posti_preoccupati'} type={k==='volume'?'text':'number'}
-                min={k==='posti_preoccupati'?0:k==='volume'?undefined:1} step={k==='volume'?undefined:1}
-                value={impost[k]??''} disabled={busy} onChange={e=>cambiaImp(k,e.target.value)}/></label>)}
-          </div>
-          <button type="submit" className="pr" disabled={busy}>Salva impostazioni</button>
+          <label style={{maxWidth:360}}>Numero del prossimo atto
+            <input required type="number" min="1" step="1" value={impost.prossimo_numero??1}
+              disabled={busy} onChange={e=>cambiaImp('prossimo_numero',e.target.value)}/>
+          </label>
+          <p className="muted">Se l'ultimo atto sul registro cartaceo è il n. 347, inserisci 348. Per iniziare da zero, lascia 1.</p>
+          <button type="submit" className="pr" disabled={busy}>Salva impostazione</button>
         </form>
         {salto&&<div className="alert" role="alert">
           <h4>Attenzione: numerazione non consecutiva</h4>
