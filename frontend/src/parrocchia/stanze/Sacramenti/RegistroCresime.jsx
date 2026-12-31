@@ -90,6 +90,52 @@ function el(d,tag,v,classe) {
   if(classe)e.className=classe;
   return e;
 }
+// Timbro grafico facoltativo: dati anagrafici della sola parrocchia corrente.
+async function datiTimbro(parrocchiaId, h={}) {
+  const campi={nome:h.parrocchia||h.nome,indirizzo:h.indirizzo,cap:h.cap,comune:h.comune};
+  if(Object.values(campi).every(v=>pulito(v)))return campi;
+  // Stessa lettura anagrafica già usata nell'area sacramenti; nessun nuovo permesso.
+  try {
+    const {data,error}=await supabase.from('parrocchie').select('nome,indirizzo,cap,comune')
+      .eq('id',parrocchiaId).maybeSingle();
+    if(!error&&data)for(const k of Object.keys(campi))if(pulito(data[k]))campi[k]=data[k];
+  } catch { /* La stampa senza timbro rimane disponibile. */ }
+  return campi;
+}
+let progressivoTimbro=0;
+function spazioTimbro(d,h) {
+  const spazio=el(d,'div','','spazio-timbro');
+  spazio.append(el(d,'span','Timbro parrocchiale','timbro-manuale'));
+  if(![h?.nome,h?.indirizzo,h?.cap,h?.comune].every(v=>pulito(v)))return spazio;
+  const ns='http://www.w3.org/2000/svg';
+  const svg=(tag,attrs={},parent=null)=>{
+    const node=d.createElementNS(ns,tag);
+    for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));
+    if(parent)parent.append(node);
+    return node;
+  };
+  const id='ars-timbro-'+(++progressivoTimbro);
+  const radice=svg('svg',{viewBox:'0 0 280 280',width:'40mm',height:'40mm',
+    class:'timbro-grafico',role:'img','aria-label':'Timbro grafico della parrocchia '+h.nome},spazio);
+  const defs=svg('defs',{},radice);
+  svg('path',{id:id+'-alto',d:'M 40,140 A 100,100 0 0,1 240,140'},defs);
+  svg('path',{id:id+'-basso',d:'M 40,140 A 100,100 0 0,0 240,140'},defs);
+  const g=svg('g',{fill:'#244880',stroke:'#244880'},radice);
+  for(const [r,w] of [[127,2.8],[119,1.1],[81,1.2]])svg('circle',{cx:140,cy:140,r,fill:'none','stroke-width':w},g);
+  function scritta(val,suffisso,base){
+    const value=pulito(val).toLocaleUpperCase('it-IT');
+    const t=svg('text',{'font-family':'Georgia, serif','font-size':Math.max(9,Math.min(base,480/value.length)),
+      'font-weight':'bold',stroke:'none'},g);
+    const tp=svg('textPath',{href:'#'+id+suffisso,startOffset:'50%','text-anchor':'middle'},t);
+    tp.textContent=value;
+    tp.setAttribute('data-adatta-timbro','true');
+  }
+  scritta(/^parrocchia\b/i.test(h.nome)?h.nome:'PARROCCHIA '+h.nome,'-alto',16);
+  scritta(pulito(h.indirizzo)+' • '+[h.cap,h.comune].map(pulito).join(' '),'-basso',14);
+  svg('path',{d:'M133 89 H147 V119 H176 V133 H147 V184 H133 V133 H104 V119 H133 Z',stroke:'none'},g);
+  for(const cx of [40,240])svg('circle',{cx,cy:140,r:2.8},g);
+  return spazio;
+}
 function finestra(titolo) {
   const w=window.open('','_blank');
   if(!w)throw new Error('Consenti le finestre popup per stampare.');
@@ -111,23 +157,51 @@ function finestra(titolo) {
           break-inside:avoid;page-break-inside:avoid;margin:3mm 0;min-height:108mm;font-size:11pt}
     .voce>div{padding:4mm;overflow-wrap:anywhere}.voce>div:first-child{border-right:1px solid #444;display:flex;flex-direction:column;justify-content:space-between}
     .voce p{margin:2.5mm 0}.voce strong{font-size:13pt}.atto-numero{font-size:15pt;font-weight:bold}.atto-note{font-size:10pt;min-height:20mm}.atto-corpo{display:flex;flex-direction:column;justify-content:space-between}.atto-corpo p{line-height:1.35}
-    .firme{display:flex;justify-content:space-between;gap:4mm;margin-top:3mm;font-size:9pt}
+    .firme{display:flex;justify-content:space-between;align-items:flex-end;gap:4mm;margin-top:3mm;font-size:9pt}
     .indice{border-collapse:collapse;width:100%;font-size:11pt}
     .indice th,.indice td{border-bottom:1px solid #bbb;padding:2mm;text-align:left}
     .indice tr{break-inside:avoid}.indice thead{display:table-header-group}
-    .azioni{padding:10px;background:#eee;font:13px Arial,sans-serif}
+    .azioni{position:sticky;top:0;z-index:10;padding:10px;background:#f5f1e7;font:13px Arial,sans-serif}
+    .azioni .timbro-btn{background:#80602c;color:white;border:1px solid #80602c;border-radius:4px}
+    .azioni .timbro-btn:disabled{opacity:.5}
+    .spazio-timbro{width:40mm;height:40mm;flex:0 0 40mm;display:flex;align-items:flex-end;justify-content:center;text-align:center;position:relative;font-size:9pt}
+    .timbro-grafico{display:none;width:40mm;height:40mm;position:absolute;inset:0;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+    body.con-timbro .timbro-grafico{display:block}
+    body.con-timbro .spazio-timbro:has(.timbro-grafico) .timbro-manuale{visibility:hidden}
+    .cert .indirizzo-parrocchia{text-align:center}
     .azioni button{padding:6px;margin-right:8px}.cert h1{margin:22mm 0 15mm}
-    .cert .firma{margin-top:28mm;display:flex;justify-content:space-between}
+    .cert .firma{margin-top:18mm;display:flex;justify-content:space-between;align-items:flex-end;gap:6mm;break-inside:avoid}
     .cert .nominativo{text-align:center;font-size:19pt;font-weight:bold;margin:10mm 0}
     @media print{body{margin:0;max-width:none}.azioni{display:none}}
   `;
   d.head.append(st);
   const bar=el(d,'div','','azioni');
-  for(const [t,f] of [['Stampa / Salva PDF',()=>w.print()],['Chiudi',()=>w.close()]]){
-    const b=el(d,'button',t);b.onclick=f;bar.append(b);
-  }
+  const stampa=el(d,'button','Stampa / Salva PDF');
+  stampa.onclick=()=>w.print();bar.append(stampa);
+  const timbro=el(d,'button','Apponi timbro','timbro-btn');
+  timbro.hidden=true;timbro.disabled=true;timbro.setAttribute('aria-pressed','false');
+  timbro.onclick=()=>{
+    const attivo=d.body.classList.toggle('con-timbro');
+    timbro.textContent=attivo?'Rimuovi timbro':'Apponi timbro';
+    timbro.setAttribute('aria-pressed',String(attivo));
+    if(attivo)for(const tp of d.querySelectorAll('[data-adatta-timbro]')){
+      if(tp.getComputedTextLength()>285){tp.setAttribute('textLength','285');tp.setAttribute('lengthAdjust','spacingAndGlyphs');}
+    }
+  };
+  bar.append(timbro);
+  const chiudi=el(d,'button','Chiudi');chiudi.onclick=()=>w.close();bar.append(chiudi);
   d.body.append(bar);
-  return {w,d};
+  // Solo i documenti con firma prevedono un timbro; copertina e indice restano puliti.
+  function aggiornaTimbro(){
+    const spazi=d.querySelectorAll('.spazio-timbro');
+    timbro.hidden=!spazi.length;
+    timbro.disabled=!d.querySelector('.timbro-grafico');
+    if(spazi.length&&timbro.disabled){
+      timbro.title='Completa nome, indirizzo, CAP e comune nell’anagrafica parrocchiale.';
+      bar.append(el(d,'span','Timbro digitale non disponibile: verifica i dati della parrocchia.'));
+    }
+  }
+  return {w,d,aggiornaTimbro};
 }
 function intestazione(d,h,classe=''){
   const f=el(d,'div','',classe);
@@ -142,7 +216,7 @@ function frontespizio(d,h) {
   const p=el(d,'p',`DAL ${h.periodo_dal?dataIT(h.periodo_dal):'________________'} AL ${h.periodo_al?dataIT(h.periodo_al):'________________'}`,'periodo');
   f.append(p);d.body.append(f);
 }
-function attoStampa(d,r) {
+function attoStampa(d,r,h) {
   const v=el(d,'div','','voce'), lato=el(d,'div',''), b=el(d,'div','','atto-corpo');
   const rif=el(d,'div','');
   rif.append(el(d,'p','ATTO DI CRESIMA'),el(d,'p','N. '+r.numero,'atto-numero'),el(d,'strong',nome(r)));
@@ -159,10 +233,10 @@ function attoStampa(d,r) {
   if(persone.length)persone.forEach(a=>dati.append(el(d,'p',a.etichetta+': '+a.nome)));
   else dati.append(el(d,'p','Padrino / madrina: —'));
   const firme=el(d,'div','','firme');
-  firme.append(el(d,'span','Timbro'),el(d,'span','Il Parroco __________________'));
+  firme.append(spazioTimbro(d,h),el(d,'span','Il Parroco __________________'));
   b.append(dati,firme);v.append(lato,b);return v;
 }
-function stampaPagine(d,rows) {
+function stampaPagine(d,rows,h) {
   const m=new Map();
   for(const r of rows){
     const k=JSON.stringify([r.volume,r.pagina]);
@@ -175,7 +249,7 @@ function stampaPagine(d,rows) {
     righe.sort((a,b)=>a.numero-b.numero);
     const f=el(d,'section','','foglio');
     f.append(el(d,'p',`Pagina ${righe[0].pagina}`,'pagina'));
-    righe.forEach(r=>f.append(attoStampa(d,r)));
+    righe.forEach(r=>f.append(attoStampa(d,r,h)));
     d.body.append(f);
   }
   if(!pagine.length)d.body.append(el(d,'p','Nessun atto nel periodo selezionato.'));
@@ -196,15 +270,15 @@ function stampaIndice(d,rows) {
   if(!rows.length)f.append(el(d,'p','Nessuna registrazione.'));
   d.body.append(f);
 }
-function stampaRegistro(d,ris,modo){
+function stampaRegistro(d,ris,modo,timbro){
   if(modo==='tutto'||modo==='frontespizio')frontespizio(d,ris.copertina||{});
-  if(modo==='tutto'||modo==='pagine')stampaPagine(d,arr(ris.atti));
+  if(modo==='tutto'||modo==='pagine')stampaPagine(d,arr(ris.atti),timbro);
   if(modo==='indice')stampaIndice(d,arr(ris.indice_alfabetico));
 }
-function stampaCertificato(d,ris){
+function stampaCertificato(d,ris,timbro){
   const r=ris.atto||{},h=ris.parrocchia||{};
   const f=el(d,'section','','cert');
-  f.append(intestazione(d,h),el(d,'p',unisci(h.indirizzo,h.comune,h.provincia)),
+  f.append(intestazione(d,h),el(d,'p',unisci(h.indirizzo||timbro?.indirizzo,[h.cap||timbro?.cap,h.comune||timbro?.comune,h.provincia].filter(Boolean).join(' ')),'indirizzo-parrocchia'),
     el(d,'h1','CERTIFICATO DI CRESIMA'),
     el(d,'p',`Dal Registro delle Cresime — pagina ${testo(r.pagina)}, atto n. ${testo(r.numero)}, risulta che`),
     el(d,'p',nome(r),'nominativo'),
@@ -214,7 +288,7 @@ function stampaCertificato(d,ris){
   stampaSponsor(r).forEach(a=>f.append(el(d,'p',a.etichetta+': '+a.nome)));
   f.append(el(d,'p','In fede.'),el(d,'p',`${h.comune||''}, ${dataIT(ris.data_rilascio)}`));
   const firma=el(d,'div','','firma');
-  firma.append(el(d,'span','Timbro parrocchiale'),el(d,'span','Il Parroco __________________'));
+  firma.append(spazioTimbro(d,timbro),el(d,'span','Il Parroco __________________'));
   f.append(firma);d.body.append(f);
 }
 function Campo({k,t,ty,val,onChange,disabled}){
@@ -377,14 +451,19 @@ function RegistroCresimeInterno({parrocchiaId}) {
     run(async()=>{
       try{
         const a=await rpc('stampa',{...p,p_volume:null,p_dal:stampa.dal||null,p_al:stampa.al||null});
-        stampaRegistro(win.d,a,m);
+        const timbro=(m==='tutto'||m==='pagine')&&arr(a.atti).length?await datiTimbro(parrocchiaId,a.copertina||{}):{};
+        stampaRegistro(win.d,a,m,timbro);win.aggiornaTimbro();
       }catch(e){win.w.close();throw e;}
     });
   }
   function certificato(r){
     let win;try{win=finestra('Certificato di Cresima');}catch(e){setErr(e.message);return;}
     run(async()=>{
-      try{stampaCertificato(win.d,await rpc('certificato',{...p,p_registrazione_id:r.id}));}
+      try{
+        const a=await rpc('certificato',{...p,p_registrazione_id:r.id});
+        const timbro=await datiTimbro(parrocchiaId,a.parrocchia||{});
+        stampaCertificato(win.d,a,timbro);win.aggiornaTimbro();
+      }
       catch(e){win.w.close();throw e;}
     });
   }
