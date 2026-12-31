@@ -27,6 +27,16 @@ const campi = [
 const etichette = Object.fromEntries(campi.map(([k,t])=>[k,t]));
 const necessario = new Set(['nome','cognome','data_cresima']);
 const pulito = v => String(v ?? '').trim();
+const normalizzaRicerca = v => pulito(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('it-IT').replace(/\s+/g,' ');
+function cercaCresimati(rows,ricerca) {
+  const q=normalizzaRicerca(ricerca);
+  if(!q)return [];
+  return arr(rows).filter(r=>{
+    const cognome=normalizzaRicerca(r.cognome), nome=normalizzaRicerca(r.nome);
+    return cognome.startsWith(q)||nome.startsWith(q)||[cognome,nome].join(' ').startsWith(q)||[nome,cognome].join(' ').startsWith(q);
+  }).sort((a,b)=>String(a.cognome||'').localeCompare(String(b.cognome||''),'it',{sensitivity:'base'})
+    ||String(a.nome||'').localeCompare(String(b.nome||''),'it',{sensitivity:'base'})||(a.numero||0)-(b.numero||0));
+}
 const unisciLuogo = (a,b) => [...new Set([a,b].map(pulito).filter(Boolean))].join(' – ');
 const ministro = r => [r?.ministro_qualifica,r?.ministro_nome].map(pulito).filter(Boolean).join(' ');
 const sponsorSlots = r => ['padrino_madrina','secondo_padrino_madrina'].map(prefix=>({
@@ -172,7 +182,7 @@ function stampaPagine(d,rows) {
 }
 function stampaIndice(d,rows) {
   const f=el(d,'section','','foglio');
-  f.append(el(d,'h2','INDICE ALFABETICO DELLE CRESIME'));
+  f.append(el(d,'h2','INDICE ALFABETICO DEI CRESIMATI'));
   const t=el(d,'table','','indice'), th=el(d,'thead',''), tr=el(d,'tr','');
   ['Cognome e nome','Pagina','N. atto'].forEach(x=>tr.append(el(d,'th',x)));
   th.append(tr);t.append(th);
@@ -189,7 +199,7 @@ function stampaIndice(d,rows) {
 function stampaRegistro(d,ris,modo){
   if(modo==='tutto'||modo==='frontespizio')frontespizio(d,ris.copertina||{});
   if(modo==='tutto'||modo==='pagine')stampaPagine(d,arr(ris.atti));
-  if(modo==='tutto'||modo==='indice')stampaIndice(d,arr(ris.indice_alfabetico));
+  if(modo==='indice')stampaIndice(d,arr(ris.indice_alfabetico));
 }
 function stampaCertificato(d,ris){
   const r=ris.atto||{},h=ris.parrocchia||{};
@@ -240,7 +250,7 @@ function RegistroCresimeInterno({parrocchiaId}) {
   const [stampa,setStampa]=useState(stampaVuota);
   const [ricercaCert,setRicercaCert]=useState('');
   const [certRows,setCertRows]=useState([]);
-  const [certCercato,setCertCercato]=useState(false);
+  const [certCaricato,setCertCaricato]=useState(false);
   const lavoro=useRef(false);
   const p={p_parrocchia_id:parrocchiaId};
 
@@ -270,7 +280,7 @@ function RegistroCresimeInterno({parrocchiaId}) {
     run(async()=>{
       if(s==='registrazione')await Promise.all([caricaImpost(),caricaCandidati()]);
       if(s==='consultazione')await caricaRegistro();
-      if(s==='stampe')await caricaFiltri();
+      if(s==='stampe')await Promise.all([caricaFiltri(),caricaCertificati()]);
       if(s==='impostazioni')await caricaImpost();
     });
   }
@@ -378,15 +388,15 @@ function RegistroCresimeInterno({parrocchiaId}) {
       catch(e){win.w.close();throw e;}
     });
   }
-  function cercaCertificati(){
-    run(async()=>{
-      setCertRows(arr(await rpc('elenco',{...p,p_nominativo:ricercaCert||null,p_anno:null,p_volume:null})));
-      setCertCercato(true);
-    });
+  async function caricaCertificati(){
+    setCertCaricato(false);
+    setCertRows(arr(await rpc('elenco',{...p,p_nominativo:null,p_anno:null,p_volume:null})));
+    setCertCaricato(true);
   }
 
   if(!parrocchiaId)return <p>Parrocchia non disponibile.</p>;
   const mostraForm=!!modo;
+  const suggerimentiCert=cercaCresimati(certRows,ricercaCert);
   return <section className="ars-registro-cresime">
     <style>{`
       .ars-registro-cresime{color:#303b38;font:inherit}
@@ -412,6 +422,12 @@ function RegistroCresimeInterno({parrocchiaId}) {
       .ars-registro-cresime .form-section{border:0;border-top:1px solid #e8e1d6;border-radius:0;padding:12px 0;margin:6px 0}
       .ars-registro-cresime .ref{background:#f7f3e8;padding:10px;border-radius:8px}
       .ars-registro-cresime .hist{overflow-wrap:anywhere}
+      .ars-registro-cresime .cert-risultati{border:1px solid #d5ccba;border-radius:8px;margin-top:8px;max-height:340px;overflow:auto;background:#fff}
+      .ars-registro-cresime .cert-risultati button{display:flex;align-items:center;justify-content:space-between;text-align:left;width:100%;margin:0;border:0;border-radius:0;border-bottom:1px solid #eee8dd;padding:11px 12px;gap:12px;color:#303b38}
+      .ars-registro-cresime .cert-risultati button:last-child{border-bottom:0}
+      .ars-registro-cresime .cert-risultati button:hover,.ars-registro-cresime .cert-risultati button:focus-visible{background:#f7f3e8}
+      .ars-registro-cresime .cert-risultati .muted{display:block;margin-top:3px}
+      .ars-registro-cresime .cert-risultati .azione{color:#805e29;font-weight:600;white-space:nowrap}
     `}</style>
     <nav className="tabs" aria-label="Sezioni del registro">
       {[['registrazione','Registrazione'],['consultazione','Consultazione'],['stampe','Stampe e certificati'],['impostazioni','Impostazioni']].map(([s,t])=>
@@ -506,19 +522,27 @@ function RegistroCresimeInterno({parrocchiaId}) {
         <button className="pr" disabled={busy} onClick={()=>stampaRegistroUI('tutto')}>Stampa registro completo</button>
         <button disabled={busy} onClick={()=>stampaRegistroUI('frontespizio')}>Solo copertina</button>
         <button disabled={busy} onClick={()=>stampaRegistroUI('pagine')}>Pagine degli atti</button>
-        <button disabled={busy} onClick={()=>stampaRegistroUI('indice')}>Indice alfabetico</button>
+        <button disabled={busy} onClick={()=>stampaRegistroUI('indice')}>Indice alfabetico dei cresimati</button>
       </article>
       <article>
         <h3>Certificati di Cresima</h3>
-        <form onSubmit={e=>{e.preventDefault();cercaCertificati();}}>
-          <label>Cognome e nome<input value={ricercaCert} onChange={e=>setRicercaCert(e.target.value)}/></label>
-          <button type="submit" className="pr" disabled={busy}>Cerca certificato</button>
-        </form>
-        {certCercato&&!certRows.length&&<p>Nessun atto trovato.</p>}
-        {certRows.map(r=><div className="riga" key={r.id}>
-          <p><strong>{nome(r)}</strong><br/><span className="muted">Atto {r.numero} · {dataIT(r.data_cresima)}</span></p>
-          <button disabled={busy} onClick={()=>certificato(r)}>Stampa certificato</button>
-        </div>)}
+        <label>Cerca il cresimato
+          <input value={ricercaCert} onChange={e=>setRicercaCert(e.target.value)}
+            placeholder="Inizia a digitare il cognome o il nome" autoComplete="off"/>
+        </label>
+        {!certCaricato&&!busy&&<button type="button" onClick={()=>run(caricaCertificati)}>Carica nominativi</button>}
+        {pulito(ricercaCert)&&certCaricato&&<>
+          {!suggerimentiCert.length?<p className="muted" role="status">Nessun nominativo trovato.</p>:
+            <>
+              <div className="cert-risultati" aria-label="Nominativi corrispondenti">
+                {suggerimentiCert.slice(0,30).map(r=><button type="button" key={r.id} disabled={busy} onClick={()=>certificato(r)}>
+                  <span><strong>{nome(r)}</strong><span className="muted">Atto n. {r.numero} · {dataIT(r.data_cresima)}</span></span>
+                  <span className="azione">Stampa ›</span>
+                </button>)}
+              </div>
+              {suggerimentiCert.length>30&&<p className="muted">Continua a digitare per restringere la ricerca ({suggerimentiCert.length} risultati).</p>}
+            </>}
+        </>}
       </article>
     </>}
 
