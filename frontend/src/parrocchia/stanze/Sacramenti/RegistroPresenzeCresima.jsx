@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { supabase } from "../../../supabaseClient";
+import { recuperaCartaIntestata, inserisciCartaIntestata } from './StampaParrocchiale';
 import { leggiConfigurazioneCresima } from "./IscrizioniCresima";
 
 const SCHEDE = [
@@ -223,7 +224,7 @@ function Situazione({parrocchiaId,anno,gruppo,catechisti,limite,nomeParrocchia})
       <p>Massimo assenze: {dati.massimo_assenze??"non impostato"}. Il riepilogo comprende anche le presenze maturate negli altri gruppi dello stesso anno.</p>
       <div className="rcp-scroll"><table><thead><tr><th>Cognome e nome</th><th>Presenti</th><th>Assenze conteggiate</th><th>Escluse</th><th>Situazione</th></tr></thead><tbody>{(dati.ragazzi||[]).map(r=><tr key={r.iscrizione_id}><td>{nome(r)}</td><td>{r.numero_presenze}</td><td>{r.numero_assenze}</td><td>{r.assenze_escluse}</td><td>{r.limite_superato?<strong className="rcp-error">Limite superato</strong>:"—"}</td></tr>)}</tbody></table></div>
       {limite?.modificabile&&<details><summary>Escludi una singola assenza dal conteggio</summary>{!(righe||[]).some(r=>r.stato==="assente")&&<p>Nessuna assenza registrata.</p>}{(righe||[]).filter(r=>r.stato==="assente").map(r=><div className="rcp-riga" key={r.id}><span>{nome(r)} · {testoData(r.data_presenza)}{r.esclusa_dal_conteggio?" · Esclusa":""}</span><button type="button" disabled={busy} onClick={()=>escludi(r)}>{r.esclusa_dal_conteggio?"Ripristina":"Escludi"}</button></div>)}</details>}
-      <FoglioRegistro righe={righe||[]} personeExtra={dati.ragazzi||[]} gruppo={nomeGruppo(gruppo)} catechisti={catechisti.join(", ")||"Non assegnati"} anno={anno} nomeParrocchia={nomeParrocchia}/>
+      <FoglioRegistro parrocchiaId={parrocchiaId} righe={righe||[]} personeExtra={dati.ragazzi||[]} gruppo={nomeGruppo(gruppo)} catechisti={catechisti.join(", ")||"Non assegnati"} anno={anno} nomeParrocchia={nomeParrocchia}/>
     </>}
   </>;
 }
@@ -258,13 +259,13 @@ function Archivio({parrocchiaId,config,nomeParrocchia}) {
       <label>Gruppo<select value={gruppo} onChange={e=>{setGruppo(e.target.value);setSingolo("");}}><option value="">Seleziona gruppo</option>{gruppi.map(([id,n])=><option key={id} value={id}>{n}</option>)}</select></label>
       {gruppo&&<>
         <label>Cresimando<select value={singolo} onChange={e=>setSingolo(e.target.value)}><option value="">Tutto il gruppo</option>{persone.map(r=><option key={r.candidato_id} value={r.candidato_id}>{nome(r)}</option>)}</select></label>
-        <FoglioRegistro righe={delGruppo.filter(r=>!singolo||r.candidato_id===singolo)} gruppo={gruppi.find(x=>x[0]===gruppo)?.[1]} anno={annoCercato} nomeParrocchia={nomeParrocchia}/>
+        <FoglioRegistro parrocchiaId={parrocchiaId} righe={delGruppo.filter(r=>!singolo||r.candidato_id===singolo)} gruppo={gruppi.find(x=>x[0]===gruppo)?.[1]} anno={annoCercato} nomeParrocchia={nomeParrocchia}/>
       </>}
     </>)}
   </>;
 }
 
-function FoglioRegistro({righe,personeExtra=[],gruppo,catechisti="",anno,nomeParrocchia}) {
+function FoglioRegistro({righe,personeExtra=[],gruppo,catechisti="",anno,nomeParrocchia,parrocchiaId}) {
   const ref=useRef(null);
   const [errore,setErrore]=useState("");
   const persone=nominativi([...new Map([...personeExtra,...righe].map(r=>[r.candidato_id,r])).values()]);
@@ -273,14 +274,14 @@ function FoglioRegistro({righe,personeExtra=[],gruppo,catechisti="",anno,nomePar
   const mappa=new Map(righe.map(r=>[r.candidato_id+"|"+r.data_presenza,r]));
   const stato=(id,d)=>mappa.get(id+"|"+d);
   const conta=(id,ds,s,esclusa=false)=>ds.filter(d=>{const r=stato(id,d);return r?.stato===s&&(s!=="assente"||Boolean(r.esclusa_dal_conteggio)===esclusa);}).length;
-  function stampa(){
+  async function stampa(){
     setErrore("");
     if(!ref.current)return;
     const w=window.open("","_blank");
     if(!w){setErrore("Consenti l’apertura della finestra di stampa.");return;}
     w.document.open();
     w.document.write('<!doctype html><html lang="it"><head><meta charset="utf-8"><title>Registro presenze Cresima</title><style>@page{size:A4 portrait;margin:13mm}body{font:11pt Arial;color:#000;background:#fff}h1,h2,h3,p{text-align:center}h1{font-size:16pt}h2,h3{font-size:12pt}table{width:100%;border-collapse:collapse;font-size:9pt;margin-bottom:12px;table-layout:auto}th,td{border:1px solid #000;padding:4px;text-align:center}th:first-child,td:first-child{text-align:left;overflow-wrap:anywhere;min-width:28mm}thead{display:table-header-group}tr{break-inside:avoid}h3{break-after:avoid}.rcp-firma{text-align:left;margin-top:24px}</style></head><body>'+ref.current.innerHTML+'</body></html>');
-    w.document.close();w.focus();w.print();
+    w.document.close();const dati=await recuperaCartaIntestata(parrocchiaId,nomeParrocchia);if(w.closed)return;const primo=w.document.body.firstElementChild;if(primo?.tagName==="P")primo.remove();inserisciCartaIntestata(w.document,dati);if(w.document.body.lastElementChild?.tagName==="HEADER")w.document.body.prepend(w.document.body.lastElementChild);w.focus();w.print();
   }
   return <>
     <div className="rcp-foglio" ref={ref}>
