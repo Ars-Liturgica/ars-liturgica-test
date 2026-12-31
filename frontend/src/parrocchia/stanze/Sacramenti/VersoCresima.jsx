@@ -18,6 +18,65 @@ const nome=x=>[x?.cognome,x?.nome].filter(Boolean).join(' ');
 const vuoto=()=>({id:null,titolo:'Cresima',data_celebrazione:'',ora_celebrazione:'10:30',luogo:'',ministro_nome:'',ministro_qualifica:'',annotazioni:'',stato:'bozza'});
 async function rpc(n,p){const {data,error}=await supabase.rpc(n,p);if(error)throw error;if(data?.ok===false)throw new Error(data.messaggio||'Operazione non confermata.');return data;}
 
+
+const campiFamiglie=[
+  ['ritrovo','Orario e luogo di ritrovo','Indica a che ora e dove devono presentarsi i cresimandi.'],
+  ['abbigliamento','Abbigliamento consigliato','Indica eventuali disposizioni sull’abbigliamento.'],
+  ['padrini','Indicazioni per padrini e madrine','Indica orario di arrivo, posizione in chiesa ed eventuali disposizioni.'],
+  ['familiari','Sistemazione dei familiari in chiesa','Indica posti riservati ed eventuali limitazioni.'],
+  ['fotografie','Fotografie e riprese video','Indica se è previsto un fotografo e quali riprese sono consentite.'],
+  ['accessibilita','Accessibilità e parcheggi','Indica le informazioni utili per chi ha difficoltà di movimento e per gli accompagnatori.'],
+  ['conclusione','Al termine della celebrazione','Indica eventuali fotografie di gruppo, consegna dei ricordi o altri momenti comunitari.'],
+  ['raccomandazioni','Raccomandazioni del parroco','Aggiungi eventuali altre indicazioni pratiche o spirituali.']
+];
+const righeCompilate=(campi,dati)=>campi.flatMap(([k,t])=>{
+  const valore=String(dati?.[k]??'');
+  return valore.trim()?[[t,valore]]:[];
+});
+function componiIndicazioni(dati){
+  return righeCompilate(campiFamiglie,dati).map(([titolo,testo])=>
+    titolo+':\n'+testo.replace(/\r\n?/g,'\n').split('\n').map(r=>'  '+r).join('\n')
+  ).join('\n\n');
+}
+function leggiIndicazioni(testo){
+  const originale=typeof testo==='string'?testo:'';
+  if(!originale.trim())return {};
+  const righe=originale.replace(/\r\n?/g,'\n').split('\n');
+  const titoli=new Map(campiFamiglie.map(([k,t],i)=>[t+':',{k,i}]));
+  const dati={};let chiave=null,indice=-1,valori=[];
+  const precedente=()=>({raccomandazioni:originale});
+  const salva=()=>{if(chiave)dati[chiave]=valori.join('\n');};
+  for(let i=0;i<righe.length;i++){
+    const r=righe[i],t=titoli.get(r);
+    if(t){if(t.i<=indice||(i!==0&&righe[i-1]!==''))return precedente();salva();chiave=t.k;indice=t.i;valori=[];}
+    else if(chiave&&r.startsWith('  '))valori.push(r.slice(2));
+    else if(chiave&&r===''&&(i===righe.length-1||titoli.has(righe[i+1])))continue;
+    else return precedente();
+  }
+  salva();
+  return dati;
+}
+async function stampaPromemoria(parrocchiaId,nomeParrocchia,anno,c,titolo,righe){
+  const w=window.open('','_blank');if(!w)throw new Error('Consenti l’apertura della finestra di stampa.');
+  const d=w.document;d.title=titolo;
+  const css=d.createElement('style');css.textContent='@page{size:A4 portrait;margin:15mm}body{font:12pt Arial;color:#000}h1{font-size:18pt;text-align:center;margin:10pt 0}h2{font-size:12pt;margin:14pt 0 5pt;break-after:avoid}p{line-height:1.45;margin:4pt 0;white-space:pre-wrap;overflow-wrap:anywhere}.dati-celebrazione{text-align:center;border-bottom:1px solid #999;padding-bottom:8pt;margin-bottom:12pt}';
+  d.head.append(css);
+  const dati=await recuperaCartaIntestata(parrocchiaId,nomeParrocchia);if(w.closed)return;
+  inserisciCartaIntestata(d,dati);
+  const el=(tag,testo)=>{const a=d.createElement(tag);a.textContent=testo;return a;};
+  d.body.append(el('h1',titolo));
+  const info=d.createElement('div');info.className='dati-celebrazione';
+  if(anno)info.append(el('p','Anno catechistico '+anno));
+  info.append(el('p',[c.titolo,giorno(c.data_celebrazione),ora(c.ora_celebrazione)?'Ore '+ora(c.ora_celebrazione):''].filter(Boolean).join(' · ')));
+  if(c.luogo)info.append(el('p','Luogo: '+c.luogo));
+  d.body.append(info);
+  righe.forEach(([t,valore])=>{d.body.append(el('h2',t),el('p',valore));});
+  if(!w.closed){w.focus();w.print();}
+}
+function IndicazioniVisualizzate({testo}){
+  return <>{righeCompilate(campiFamiglie,leggiIndicazioni(testo)).map(([titolo,valore])=><div key={titolo}><h5>{titolo}</h5><p className="vc-pre">{valore}</p></div>)}</>;
+}
+
 function useConfermaCresima(){
   const [richiesta,setRichiesta]=useState(null);
   const risolvi=useRef(null), dialogo=useRef(null);
@@ -128,19 +187,35 @@ function Gestione({parrocchiaId,annoPastorale,nomeParrocchia}){
         {c&&<><h5>Assegnati ({assegnati.length})</h5>{!assegnati.length&&<p>Nessun cresimando assegnato.</p>}{assegnati.map(r=><label className="vc-check" key={r.iscrizione_id}><input type="checkbox" disabled={busy||c.stato==='conclusa'} checked={rimozioni.includes(r.iscrizione_id)} onChange={()=>toggle(setRimozioni,r.iscrizione_id)}/>{nome(r)} {r.gruppo&&' · '+r.gruppo}</label>)}{c.stato!=='conclusa'&&<><button disabled={busy||!rimozioni.length} onClick={()=>assegna(true)}>Rimuovi selezionati</button><h5>Da assegnare</h5>{ragazzi.filter(r=>r.celebrazione_id!==scelta).map(r=><label className="vc-check" key={r.iscrizione_id}><input type="checkbox" disabled={busy} checked={selezionati.includes(r.iscrizione_id)} onChange={()=>toggle(setSelezionati,r.iscrizione_id)}/>{nome(r)} {r.gruppo&&' · '+r.gruppo}{r.celebrazione_id&&' · già assegnato a un’altra celebrazione'}</label>)}<button disabled={busy||!selezionati.length} onClick={()=>assegna(false)}>Assegna selezionati</button></>}</>}
       </div>
     </>}
-    {['preparazione','indicazioni'].includes(pagina)&&<>{selector}{c?<Preparazione key={c.id+':'+pagina} parrocchiaId={parrocchiaId} celebrazione={c} pagina={pagina} parroco={parroco}/>:<p>Programma prima una celebrazione.</p>}</>}
+    {['preparazione','indicazioni'].includes(pagina)&&<>{selector}{c?<Preparazione key={c.id+':'+pagina} parrocchiaId={parrocchiaId} celebrazione={c} pagina={pagina} parroco={parroco} nomeParrocchia={nomeParrocchia} annoPastorale={annoPastorale}/>:<p>Programma prima una celebrazione.</p>}</>}
     {pagina==='elenchi'&&<><div className="vc-panel"><h4>Elenco dei cresimandi</h4><p className="vc-guida">Scegli la celebrazione per consultare i nominativi assegnati e stampare l’elenco su carta intestata.</p>{selector}{c&&<><p>{assegnati.length} cresimandi assegnati</p>{assegnati.map((r,i)=><div key={r.iscrizione_id}>{i+1}. {nome(r)} {r.gruppo&&' · '+r.gruppo}</div>)}<button disabled={!assegnati.length} onClick={()=>stampaElenco(parrocchiaId,nomeParrocchia,annoPastorale,c,assegnati).catch(e=>setErrore(e.message))}>Stampa elenco cresimandi A4</button></>}</div><PergameneCresima parrocchiaId={parrocchiaId} annoPastorale={annoPastorale} parroco={parroco} nomeParrocchia={nomeParrocchia}/></>}
   </>}
   </>;
 }
-function Preparazione({parrocchiaId,celebrazione,pagina,parroco}){
-  const [prep,setPrep]=useState({}),[testo,setTesto]=useState(''),[pubblicato,setPubblicato]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[errore,setErrore]=useState(''),[messaggio,setMessaggio]=useState(''),[rev,setRev]=useState(0);
+function Preparazione({parrocchiaId,celebrazione,pagina,parroco,nomeParrocchia,annoPastorale}){
+  const [prep,setPrep]=useState({}),[indicazioni,setIndicazioni]=useState({}),[pubblicato,setPubblicato]=useState(''),[loading,setLoading]=useState(true),[caricata,setCaricata]=useState(false),[busy,setBusy]=useState(false),[errore,setErrore]=useState(''),[erroreStampa,setErroreStampa]=useState(''),[messaggio,setMessaggio]=useState(''),[rev,setRev]=useState(0);
   const [chiediConferma,finestraConferma]=useConfermaCresima();
   const lock=useRef(false), base={p_parrocchia_id:parrocchiaId,p_celebrazione_id:celebrazione.id};
-  useEffect(()=>{let vivo=true;setLoading(true);setErrore('');(async()=>{try{const d=await rpc('ars_cresima_preparazione_quadro',base);if(vivo){setPrep(d?.preparazione||{});setTesto(d?.indicazioni?.testo_bozza||'');setPubblicato(d?.indicazioni?.testo_pubblicato||'');}}catch(e){if(vivo)setErrore(e.message||'Caricamento non riuscito.');}finally{if(vivo)setLoading(false);}})();return()=>{vivo=false;};},[parrocchiaId,celebrazione.id,rev]);
+  useEffect(()=>{
+    let vivo=true;setLoading(true);setCaricata(false);setErrore('');setErroreStampa('');
+    (async()=>{try{
+      const d=await rpc('ars_cresima_preparazione_quadro',base);
+      if(vivo){setPrep(d?.preparazione||{});setIndicazioni(leggiIndicazioni(d?.indicazioni?.testo_bozza||''));setPubblicato(d?.indicazioni?.testo_pubblicato||'');setCaricata(true);}
+    }catch(e){if(vivo)setErrore(e.message||'Caricamento non riuscito.');}
+    finally{if(vivo)setLoading(false);}})();
+    return()=>{vivo=false;};
+  },[parrocchiaId,celebrazione.id,rev]);
   const chiusa=['annullata','conclusa'].includes(celebrazione.stato);
+  const testo=componiIndicazioni(indicazioni);
+  const righePreparazione=righeCompilate(campi.filter(([k])=>k!=='annotazioni'),prep);
+  const righeFamiglie=righeCompilate(campiFamiglie,indicazioni);
+  async function stampa(titolo,righe){
+    setErroreStampa('');
+    try{await stampaPromemoria(parrocchiaId,nomeParrocchia,annoPastorale,celebrazione,titolo,righe);}
+    catch(e){setErroreStampa(e.message||'Stampa non riuscita.');}
+  }
   async function salva(pubblica=false){
-    if(lock.current||chiusa)return;
+    if(lock.current||chiusa||!caricata)return;
     if(pubblica&&!(await chiediConferma('Pubblica indicazioni','Vuoi pubblicare queste indicazioni per le famiglie?','Conferma pubblicazione')))return;
     if(lock.current)return;
     lock.current=true;setBusy(true);setErrore('');setMessaggio('');
@@ -151,9 +226,27 @@ function Preparazione({parrocchiaId,celebrazione,pagina,parroco}){
   }
   return <div className="vc-panel">
     {finestraConferma}
-    {errore&&<p className="vc-error" role="alert">{errore} <button disabled={busy} onClick={()=>setRev(v=>v+1)}>Riprova</button></p>}{messaggio&&<p className="vc-ok" role="status">{messaggio}</p>}
-    {loading?<p>Caricamento…</p>:pagina==='preparazione'?<><p>Compila solo le voci utili alla celebrazione e salva. Per fissare date di prove, ritiri e confessioni, utilizza il Calendario incontri.</p><fieldset disabled={busy||chiusa||!!errore}>{campi.map(([k,l])=><label key={k}>{l}<textarea rows={4} value={prep[k]||''} onChange={e=>setPrep(p=>({...p,[k]:e.target.value}))}/></label>)}</fieldset><button disabled={busy||chiusa||!!errore} onClick={()=>salva()}>Salva preparazione</button></>:
-    <><p className="vc-guida">Scrivi le informazioni pratiche per le famiglie. Salva senza pubblicare per riprenderle in seguito; pubblicale quando sono definitive.</p><label>Indicazioni per le famiglie<textarea rows={8} disabled={busy||chiusa} value={testo} onChange={e=>setTesto(e.target.value)}/></label><div className="vc-actions"><button disabled={busy||chiusa} onClick={()=>salva()}>Salva senza pubblicare</button>{parroco&&<button disabled={busy||chiusa||celebrazione.stato!=='pubblicata'||!testo.trim()} onClick={()=>salva(true)}>Pubblica indicazioni per le famiglie</button>}</div>{pubblicato&&<><h5>Testo attualmente pubblicato</h5><p className="vc-pre">{pubblicato}</p></>}{celebrazione.stato==='bozza'&&<p>Pubblica prima la celebrazione.</p>}</>}
+    {errore&&<p className="vc-error" role="alert">{errore} <button type="button" disabled={busy} onClick={()=>setRev(v=>v+1)}>Riprova caricamento</button></p>}
+    {erroreStampa&&<p className="vc-error" role="alert">{erroreStampa}</p>}{messaggio&&<p className="vc-ok" role="status">{messaggio}</p>}
+    {loading?<p>Caricamento…</p>:!caricata?null:pagina==='preparazione'?<>
+      <p className="vc-guida">Compila solo le voci utili alla celebrazione e salva. Per fissare date di prove, ritiri e confessioni, utilizza il Calendario incontri.</p>
+      <fieldset disabled={busy||chiusa}>
+        {campi.map(([k,l])=><label key={k}>{l}{k==='annotazioni'&&<small className="vc-campo-guida">Note interne: non saranno riportate nel promemoria da distribuire.</small>}<textarea rows={4} value={prep[k]||''} onChange={e=>setPrep(p=>({...p,[k]:e.target.value}))}/></label>)}
+      </fieldset>
+      <div className="vc-actions"><button type="button" disabled={busy||chiusa} onClick={()=>salva()}>Salva preparazione</button><button type="button" disabled={busy||!righePreparazione.length} onClick={()=>stampa('Promemoria della celebrazione',righePreparazione)}>Stampa promemoria della celebrazione (A4)</button></div>
+      <p className="vc-guida">La stampa riporta data, ora, luogo e i campi compilati come li vedi adesso, anche prima del salvataggio. Le annotazioni riservate sono escluse.</p>
+    </>:<>
+      <p className="vc-guida">Compila solo le sezioni utili alle famiglie. Salva senza pubblicare per riprenderle in seguito; pubblicale quando sono definitive. Le sezioni vuote non saranno mostrate alle famiglie né stampate.</p>
+      <fieldset disabled={busy||chiusa}>{campiFamiglie.map(([k,t,guida])=><label key={k}>{t}<small className="vc-campo-guida">{guida}</small><textarea rows={3} value={indicazioni[k]||''} onChange={e=>setIndicazioni(v=>({...v,[k]:e.target.value}))}/></label>)}</fieldset>
+      <div className="vc-actions">
+        <button type="button" disabled={busy||chiusa} onClick={()=>salva()}>Salva senza pubblicare</button>
+        {parroco&&<button type="button" className="vc-pubblica" disabled={busy||chiusa||celebrazione.stato!=='pubblicata'||!testo.trim()} onClick={()=>salva(true)}>Pubblica e avvisa le famiglie</button>}
+        <button type="button" disabled={busy||!righeFamiglie.length} onClick={()=>stampa('Indicazioni alle famiglie – Cresima',righeFamiglie)}>Stampa indicazioni per le famiglie (A4)</button>
+      </div>
+      <p className="vc-guida">La stampa riporta le indicazioni che vedi adesso, anche se non sono ancora pubblicate. Controllale prima di consegnarle alle famiglie.</p>
+      {pubblicato&&<><h4>Indicazioni attualmente pubblicate</h4><IndicazioniVisualizzate testo={pubblicato}/></>}
+      {celebrazione.stato==='bozza'&&<p>Pubblica prima la celebrazione per poter avvisare le famiglie.</p>}
+    </>}
   </div>;
 }
 function Fedele({parrocchiaId,utenteId}){
@@ -169,7 +262,7 @@ function Fedele({parrocchiaId,utenteId}){
       if(!d||!Array.isArray(d.celebrazioni))throw new Error('Risposta non disponibile.');
       if(vivo){setCelebrazioni(d.celebrazioni);setSessione(s);}
     }catch(e){if(vivo)setErrore(e.message||'Caricamento non riuscito.');}finally{if(vivo)setLoading(false);}})();return()=>{vivo=false;};},[parrocchiaId,utenteId,rev]);
-  return <>{loading&&<p role="status">Caricamento…</p>}{errore&&<p role="alert" className="vc-error">{errore} <button onClick={()=>setRev(v=>v+1)}>Riprova</button></p>}{!loading&&!errore&&<>{!celebrazioni.length&&<p>Non ci sono ancora celebrazioni pubblicate per il tuo percorso.</p>}{celebrazioni.map(c=><article className="vc-panel" key={c.celebrazione_id+':'+c.iscrizione_id}><h4>{c.titolo} · {nome(c)}</h4><p>{giorno(c.data||c.data_celebrazione)} · {ora(c.ora||c.ora_celebrazione)}</p><p>{c.luogo}</p><p>{[c.ministro_qualifica,c.ministro_nome].filter(Boolean).join(' ')}</p>{c.indicazioni&&(typeof c.indicazioni==='string'?<><h5>Indicazioni alle famiglie</h5><p className="vc-pre">{c.indicazioni}</p></>:null)}</article>)}{sessione&&<PergameneCresima parrocchiaId={parrocchiaId} utenteId={utenteId} sessione={sessione} solaLettura/>}</>}</>;
+  return <>{loading&&<p role="status">Caricamento…</p>}{errore&&<p role="alert" className="vc-error">{errore} <button onClick={()=>setRev(v=>v+1)}>Riprova</button></p>}{!loading&&!errore&&<>{!celebrazioni.length&&<p>Non ci sono ancora celebrazioni pubblicate per il tuo percorso.</p>}{celebrazioni.map(c=><article className="vc-panel" key={c.celebrazione_id+':'+c.iscrizione_id}><h4>{c.titolo} · {nome(c)}</h4><p>{giorno(c.data||c.data_celebrazione)} · {ora(c.ora||c.ora_celebrazione)}</p><p>{c.luogo}</p><p>{[c.ministro_qualifica,c.ministro_nome].filter(Boolean).join(' ')}</p>{c.indicazioni&&(typeof c.indicazioni==='string'?<><h5>Indicazioni alle famiglie</h5><IndicazioniVisualizzate testo={c.indicazioni}/></>:null)}</article>)}{sessione&&<PergameneCresima parrocchiaId={parrocchiaId} utenteId={utenteId} sessione={sessione} solaLettura/>}</>}</>;
 }
 async function stampaElenco(parrocchiaId,parrocchia,anno,c,ragazzi){
   const w=window.open('','_blank');if(!w)throw new Error('Consenti l’apertura della finestra di stampa.');const d=w.document;d.title='Elenco cresimandi';
@@ -178,6 +271,7 @@ async function stampaElenco(parrocchiaId,parrocchia,anno,c,ragazzi){
 }
 const CSS=`
 .ars-vc{text-align:left;color:#243c40}.ars-vc .vc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:12px;margin:12px 0}.ars-vc .vc-card{text-align:left;min-height:110px;display:flex;flex-direction:column;justify-content:center;gap:8px}.ars-vc .vc-card strong{font-size:1.12em;color:#79551f}.ars-vc .vc-panel{padding:16px;border:1px solid #d5c6a9;border-radius:12px;background:#fffdf7;margin:12px 0}.ars-vc button{font:inherit;border:1px solid #c7b38d;border-radius:8px;background:#fffdf8;color:#79551f;padding:8px 12px;cursor:pointer;margin:4px 0}.ars-vc button:disabled{opacity:.5;cursor:default}.ars-vc .vc-actions{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}.ars-vc label{display:block;margin:10px 0;font-weight:600}.ars-vc .vc-check{display:flex;align-items:center;gap:8px;font-weight:400}.ars-vc input:not([type=checkbox]),.ars-vc textarea,.ars-vc select{display:block;width:100%;max-width:100%;box-sizing:border-box;font:inherit;border:1px solid #c7b38d;background:white;border-radius:6px;padding:8px;color:#243c40;margin-top:5px}.ars-vc fieldset{padding:0;border:0;min-width:0}.ars-vc .vc-error{color:#a12727}.ars-vc .vc-ok{color:#2e6a3e}.ars-vc .vc-pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.ars-vc .vc-campo-guida{display:block;color:#455d65;font-size:.95em;font-weight:400;line-height:1.5;margin:5px 0}.ars-vc button.vc-pubblica{background:#865b22;border-color:#865b22;color:#fff;font-weight:700}
 .ars-vc .vc-guida{font-size:.95em;color:#455d65;line-height:1.55;margin:8px 0 14px}
 .ars-vc .vc-dialogo{width:min(90vw,470px);max-height:85vh;box-sizing:border-box;border:1px solid #c7b38d;border-top:4px solid #a77b28;border-radius:14px;background:#fffdf8;color:#243c40;padding:24px;overflow:auto;text-align:left;box-shadow:0 12px 40px #243c4033}
 .ars-vc .vc-dialogo::backdrop{background:rgba(25,30,30,.55)}
