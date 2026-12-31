@@ -4230,8 +4230,8 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
         ← {sezione ? nomeSacramento : gestioneCondivisa ? (modalitaCresima ? "Torna alla Cresima" : "Torna alla Prima Comunione") : sacramento ? "Tutti i Sacramenti" : "Torna alla dashboard"}
       </button>
       <header className="ars-sac-header">
-        <h2>{sacramento ? sacramento.nome : "Sacramenti"}</h2>
-        <p>{sacramento ? sacramento.descrizione : "Battesimo, Prima Comunione, Cresima e Matrimonio"}</p>
+        <h2>{modalitaCresima && sezione === "registro" ? "Registro delle Cresime" : sacramento ? sacramento.nome : "Sacramenti"}</h2>
+        <p>{modalitaCresima && sezione === "registro" ? "Registrazione, consultazione, stampe e certificati" : sacramento ? sacramento.descrizione : "Battesimo, Prima Comunione, Cresima e Matrimonio"}</p>
       </header>
       {!sacramento ? (
         <div className="ars-sac-griglia">
