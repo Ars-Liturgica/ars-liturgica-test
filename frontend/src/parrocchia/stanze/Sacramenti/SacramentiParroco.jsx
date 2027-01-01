@@ -1,3 +1,4 @@
+import BattesimoParroco from "./BattesimoParroco";
 import moduloIdoneitaStandard from "./idoneita-Padrini-e-Madrine.pdf";
 import IscrizioniCresima, { statoPraticaCresima, leggiConfigurazioneCresima } from "./IscrizioniCresima";
 import RegistroPresenze from "./RegistroPresenze";
@@ -4179,6 +4180,8 @@ export default function SacramentiParroco({ tornaDashboard, nomeParrocchia = "",
     const [anno, mese, giorno] = valore.split("-");
     return `${giorno}/${mese}/${anno}`;
   }
+
+  if (!modalitaCresima && scelto === "battesimo") return <BattesimoParroco key={`battesimo:${parrocchiaId}`} parrocchiaId={parrocchiaId} nomeParrocchia={nomeParrocchia} stile={STILE} tornaDashboard={() => {setScelto(null);setSezione(null);}} />;
 
   if (!modalitaCresima && scelto === "cresima") return <SacramentiParroco key={`cresima:${parrocchiaId}`} modalitaCresima parrocchiaId={parrocchiaId} nomeParrocchia={nomeParrocchia} tornaDashboard={() => {setScelto(null);setSezione(null);}} />;
 
